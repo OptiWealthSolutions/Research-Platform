@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Text, DateTime, JSON, Float, Integer, UniqueConstraint
+from sqlalchemy import Column, String, Text, DateTime, JSON, Float, Integer, LargeBinary, UniqueConstraint
 from .database import Base
 from .timeutil import utcnow
 
@@ -145,4 +145,18 @@ class BriefItem(Base):
     importance = Column(Integer, nullable=True)         # 1..3 for this item in this article
     group_id = Column(String, index=True, nullable=True)
     is_first = Column(Integer, nullable=True)           # first report of its group
+    created_at = Column(DateTime, default=utcnow)
+
+
+class PaperEmbedding(Base):
+    """Cached Qwen vector of an article (backend/artcatalog.py): `title. start
+    of abstract`, L2-normalised float32. `text_hash` changes with the text or
+    the model, and the vector is then recomputed."""
+    __tablename__ = "paper_embeddings"
+
+    paper_id = Column(String, primary_key=True)
+    model = Column(String, nullable=False)              # qwen3-embedding:0.6b@256
+    dim = Column(Integer, nullable=False)
+    text_hash = Column(String, nullable=False)
+    vec = Column(LargeBinary, nullable=False)
     created_at = Column(DateTime, default=utcnow)

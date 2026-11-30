@@ -23,12 +23,13 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session, defer
 
 from . import events as ev
-from . import articlebriefs, embedding_engine, fulltext, fxcalls, macrofacts, models, schemas, search
+from . import articlebriefs, artcatalog, embedding_engine, fulltext, fxcalls, macrofacts, models, schemas, search
 from . import sources as catalog
 from .database import get_db
 from .timeutil import available_at, iso_z, utcnow
@@ -443,6 +444,15 @@ CAPABILITIES = {c.name: c for c in [
           "end": {"type": "string", "format": "date-time", "description": "Window end, UTC (default now). Point-in-time cut on the articles' available_at."},
           "strict": {"type": "boolean", "description": "Also require the sheet to have been written by `end` (backtests)."},
           "max_groups": {"type": "integer", "description": "<= 200, default 60"}}),
+    _cap("articles_catalog", "Every article of the last N hours (default 24), one line each, for an LLM to pick the 20-40 worth reading in full: ref, title, url, date, source / category, type (data, cb, policy, flows, supply, geo, opinion, market, research, company, other), zones, assets, text access (full / abstract / gated / unread) and length, macro relevance score 0-100 from Qwen embeddings with the 3 nearest themes, duplicate group. Sorted by score then date, duplicates adjacent. Then read the picks with paper_fulltext.",
+         {"hours": {"type": "number", "description": "Window in hours, default 24, <= 168"},
+          "format": {"type": "string", "enum": ["json", "csv"], "description": "csv: one short-column line per article, for an LLM"},
+          "min_score": {"type": "number", "description": "0-100, default 0 (every article)"},
+          "types": {"type": "string", "description": "Comma-separated subset of the types"},
+          "zone": {"type": "string", "description": "Keep articles naming this zone (USD, EUR, GBP, JPY...)"},
+          "collapse": {"type": "boolean", "description": "One line per duplicate group (best score), other refs in `also`"},
+          "limit": {"type": "integer", "description": "<= 2000, default all"},
+          "end": {"type": "string", "format": "date-time", "description": "Window end, UTC (default now); cut on available_at."}}),
     _cap("article_brief", "One article's sheet: what was read (full / paywall / abstract), zones, assets, stances, items with exact quotes, novelty, importance.",
          {"paper_id": {"type": "string", "description": "uuid, RP-xxxxxxxx ref or prefix"}}, ["paper_id"]),
     _cap("get_events", "Upcoming high-impact events (ForexFactory).", {"limit": {"type": "integer"}, "include_medium": {"type": "boolean"}}),
@@ -921,6 +931,27 @@ def mcp_article_brief(paper_id: str = Query(...), db: Session = Depends(get_db))
     if d is None:
         raise HTTPException(404, "no sheet yet for this article (gated out or pending)")
     return d
+
+
+@router.get("/mcp/articles_catalog")
+def mcp_articles_catalog(hours: float = Query(24, gt=0, le=24 * 7), format: str = Query("json", pattern="^(json|csv)$"),
+                         min_score: float = Query(0, ge=0, le=100), types: Optional[str] = None,
+                         zone: Optional[str] = None, collapse: bool = False,
+                         limit: Optional[int] = Query(None, ge=1, le=2000), end: Optional[datetime] = None,
+                         db: Session = Depends(get_db)):
+    ts = [t.strip() for t in types.split(",") if t.strip()] if types else None
+    if ts and any(t not in artcatalog.TYPE_HELP for t in ts):
+        raise HTTPException(422, f"types: subset of {list(artcatalog.TYPE_HELP)}")
+    if zone and zone.upper() not in articlebriefs.ZONES:
+        raise HTTPException(422, f"zone: one of {list(articlebriefs.ZONES)}")
+    doc = artcatalog.build(db, hours=hours, end=_utc(end), min_score=min_score, types=ts, zone=zone,
+                           limit=limit, collapse=collapse)
+    if format == "csv":
+        cov = doc["coverage"]
+        return PlainTextResponse(artcatalog.to_csv(doc), media_type="text/csv; charset=utf-8", headers={
+            "X-Window": f'{doc["window"]["start"]}/{doc["window"]["end"]}',
+            "X-Articles": str(cov["articles"]), "X-Embedded": str(cov["embedded"])})
+    return doc
 
 
 @router.get("/mcp/macro_board")

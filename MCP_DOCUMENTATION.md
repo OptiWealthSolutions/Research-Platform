@@ -2,7 +2,7 @@
 
 HTTP tool layer for LLM agents, served by the FastAPI backend (`backend/mcp.py`, an `APIRouter`).
 This file is generated from the live catalogue `GET /.well-known/mcp-capabilities`
-(25 capabilities; `market_sentiment`, `semantic_search` and `quant_taxonomy` are not detailed
+(28 capabilities; `market_sentiment`, `semantic_search` and `quant_taxonomy` are not detailed
 below yet) — the paths below are the real routes.
 
 ## Access
@@ -185,8 +185,14 @@ Full text of a paper (PDF or article body), fetched once and stored.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `paper_id` | string | yes |  |
-| `max_chars` | integer |  |  |
-| `refresh` | boolean |  |  |
+| `max_chars` | integer |  | default 20000, ≤ 200000 |
+| `refresh` | boolean |  | fetch again |
+
+Accepts the `ref` of `articles_catalog` (`RP-xxxxxxxx`), an 8-hex prefix or the UUID. Answer:
+`ref`, `title`, `text_source` (`pdf` | `html` | `abstract`), `chars`, `truncated`, `text`, `url`,
+`fetched_at`. An article listed `unread` in the catalogue is fetched on this first call and
+stored; one listed `gated` (paywall) returns title + feed abstract only (`text_source = abstract`):
+nothing more can be read there.
 
 ### 7. `GET /mcp/get_paper_by_id`
 
@@ -386,6 +392,66 @@ One article's sheet: `text_access`, `chars_read`, `status` (`ok` `empty` `gated`
 |---|---|---|---|
 | `paper_id` | string | ✓ | uuid, `RP-xxxxxxxx` ref or prefix |
 
+### 25. `GET /mcp/articles_catalog`
+
+Every article of the last N hours, one line each, so that an analysis LLM (Claude, Gemini) picks
+the 20-40 worth reading and then reads them with `paper_fulltext`. No LLM in the selection: the
+score comes from Qwen embeddings (`backend/artcatalog.py`).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `hours` | number |  | window, default 24, ≤ 168 |
+| `format` | string |  | `json` (default) or `csv` |
+| `min_score` | number |  | 0-100, default 0 (every article) |
+| `types` | string |  | comma-separated subset of the types below |
+| `zone` | string |  | keep articles naming this zone (USD EUR GBP JPY CHF CAD AUD NZD CNY…) |
+| `collapse` | boolean |  | one line per duplicate group (best score), other refs in `also` |
+| `limit` | integer |  | ≤ 2000, default all |
+| `end` | date-time |  | window end, UTC (default now); point-in-time cut on `available_at` |
+
+**CSV columns** (sorted by score then date; the members of a duplicate group are adjacent):
+
+| Column | Meaning |
+|---|---|
+| `rank` | position |
+| `ref` | `RP-xxxxxxxx`, give it to `paper_fulltext` |
+| `score` | macro relevance 0-100 (below) |
+| `type` | `data` release · `cb` central bank · `policy` fiscal / political / trade · `flows` risk, positioning · `supply` commodity supply · `geo` geopolitics · `opinion` signed view (bank / fund research, outlook, preview, price forecast) · `market` market move · `research` working paper · `company` single company · `other` |
+| `themes` | 3 nearest themes with their cosine, `inflation:0.71 growth:0.58 fx:0.52` |
+| `zones` | currencies / countries / central banks named in title, abstract and start of text (+ zone of a central-bank source) |
+| `assets` | FX pairs, DXY, XAU/USD XAG/USD WTI BRENT NATGAS COPPER, SPX NDX DJI DE40 UK100 FR40 EU50 JP225 HK50 named in the same text |
+| `access` | `full` (text stored) · `abstract` (only the feed abstract exists) · `gated` (paywall: title + abstract) · `unread` (not fetched yet; `paper_fulltext` fetches it) |
+| `chars` | characters readable (full text, else abstract) |
+| `src` `cat` `tier` | source, category (`central_bank` `commercial_bank` `fund` `multilateral` `academic` `macro_news`), rank 1 official · 2 major press / desk · 3 aggregator |
+| `pub` | `available_at`, UTC |
+| `grp` `dup_n` | duplicate group (ref of the first report) and its size, empty when alone |
+| `title` `url` | |
+
+JSON: `window`, `filters`, `coverage` (`articles`, `embedded`, `embed_seconds`, `embed_model`,
+`embed_error`, counts by `access` and `type`), `articles` (same fields plus `published`,
+`institution`, `raw`, `themes` with cosines), `method`.
+
+**Score.** Each article is embedded once (`qwen3-embedding:0.6b`, 256 d, the EmbeddingProp
+model) from `title. first 500 chars of abstract`; vectors are cached in `paper_embeddings` and
+filled after each ingestion (`scripts/articles_catalog.py`). Prototype sentences describe 15
+macro themes (inflation, growth, labour, central bank, rates, FX, energy, metals, trade, fiscal &
+politics, geopolitics, flows & risk, financial stability, housing, research) with a weight
+(0.75-1), three non-macro families (company, crypto, lifestyle) and one sentence per currency
+zone. `raw = best theme cosine × weight + 0.35 × best zone cosine − max(0, best non-macro cosine −
+best macro cosine)`; `score = 100 × clip((raw − 0.45) / 0.50)`. The bounds are fixed (calibrated
+on 2026-11-30), so a score means the same from day to day. Dataset listings (Eurostat "Dataset:
+updated structure") get 0. A ranking aid: the reading LLM decides.
+
+**Duplicates.** Same title, or cosine to the group's *first* report ≥ 0.85 (≥ 0.60 when the two
+titles share a number such as `2.2%`, ≥ 0.75 when their article sheets share a group), within
+48 h. Comparing with the first report only avoids chains of loosely related headlines.
+
+**If Ollama is down** the catalogue still answers (by date), `score` empty and
+`coverage.embed_error` set.
+
+Example: `GET /mcp/articles_catalog?hours=24&format=csv`, then
+`GET /mcp/paper_fulltext?paper_id=RP-xxxxxxxx` for each pick.
+
 ## Legacy aliases
 
 Old paths still answer (hidden from the schema): `/mcp/fx/calls` and `/mcp/get_transactions`
@@ -393,7 +459,8 @@ Old paths still answer (hidden from the schema): `/mcp/fx/calls` and `/mcp/get_t
 
 ## Citation workflow (Models-Macro)
 
-1. find: `papers_search` / `window_digest` / `get_central_banks`;
+1. find: `articles_catalog` (every article of the window, ranked, to pick from) /
+   `papers_search` / `window_digest` / `get_central_banks`;
 2. read: `article_briefs` (sorted sheets of the window) then `paper_fulltext` before quoting a
    number or a sentence the sheets do not carry;
 3. cite: write `[RP-xxxxxxxx]` in the thesis or report text; `cite` returns the frozen card

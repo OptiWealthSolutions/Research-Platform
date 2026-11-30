@@ -41,6 +41,20 @@ def start_briefs():
         print(f"[!] article briefs not started: {type(e).__name__}: {e}", flush=True)
 
 
+def start_catalog_warm():
+    """Embed the new articles for /mcp/articles_catalog in the background."""
+    if os.environ.get("CATALOG_WARM_DISABLE") == "1":
+        return
+    try:
+        log = open(os.path.join(ROOT, "logs", "articles_catalog.log"), "a")
+        subprocess.Popen([PYTHON_PATH, "-u", os.path.join(ROOT, "scripts", "articles_catalog.py"), "--hours", "48"],
+                         cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         start_new_session=True)
+        log.close()
+    except Exception as e:                          # never let the catalogue stop the ingestion loop
+        print(f"[!] catalogue warm-up not started: {type(e).__name__}: {e}", flush=True)
+
+
 def run_worker():
     script_path = os.path.join(ROOT, "scripts", "ingest.py")
     print(f"[*] ingestion loop, every {INTERVAL}s", flush=True)
@@ -52,6 +66,7 @@ def run_worker():
             print(f"[!] ingestion exited {e.returncode}", flush=True)
         except subprocess.TimeoutExpired:
             print("[!] ingestion pass exceeded 3 h, killed", flush=True)
+        start_catalog_warm()
         start_briefs()
         time.sleep(INTERVAL)
 
