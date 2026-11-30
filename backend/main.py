@@ -11,7 +11,7 @@ import threading
 import requests
 from fastapi.responses import StreamingResponse, Response
 
-from . import models, schemas, analysis, reports, fxcalls, pdfscrape, quant, macrofacts
+from . import models, schemas, analysis, reports, fxcalls, pdfscrape, quant, macrofacts, articlebriefs
 from . import sources as catalog
 from . import search as search_mod
 from . import netguard
@@ -732,6 +732,14 @@ def get_macro_board(
     (median and dispersion). Method documented in the response."""
     zs = [z.strip() for z in zones.split(",") if z.strip()] if zones else None
     return macrofacts.build_board(db, days=days, zones=zs)
+
+
+# --- Article sheets (backend/articlebriefs.py): same body as /mcp/article_briefs ---
+@app.get("/api/briefs")
+def get_briefs(f: dict = Depends(mcp_mod._briefs_params), db: Session = Depends(get_db)):
+    """Groups of articles reporting the same thing, sorted by importance then date, with exact quotes,
+    desks' consensus per asset and the desks / tone gap."""
+    return articlebriefs.aggregate(db, **f)
 
 
 @app.post("/api/digest", response_model=schemas.DigestResponse)

@@ -39,7 +39,7 @@ below yet) — the paths below are the real routes.
 * **FX calls**: `bias` is INFERRED from cue words in title + abstract with FinBERT as fallback
   (`bias_inferred: true`); a single currency is mapped to its market pair (USD/JPY, EUR/USD) with
   the sign adjusted. It is not the desk's recommendation; no entry/stop levels (proprietary).
-* **FinBERT** `sentiment_*`: tone of the text, not a trading signal.
+* **FinBERT** `sentiment_*` (now EmbeddingProp): tone of the text, not a trading signal.
 * **Ingestion**: one pass at a time (file lock `.ingest.lock`); `ingest_trigger` returns
   `skipped_locked` when a pass is running; last pass summary in `.ingest_status.json`
   (`status`).
@@ -58,6 +58,37 @@ below yet) — the paths below are the real routes.
   `MF_MAX_LLM_PER_RUN` (default 15) papers with `impact_score ≥ MF_LLM_MIN_IMPACT` (60) where the
   rules found nothing; its JSON is schema-checked, then the golden rule, exact-excerpt and kind/quote
   checks apply. No price levels.
+* **Article sheets** (`backend/articlebriefs.py`, tables `article_briefs`, `brief_items`): one sheet
+  per article, written by a local LLM (LFM-3, `AB_LLM_MODEL` to change it) from the **text actually
+  read**, then checked in code. `text_access` says what was read: `full` (PDF or article body),
+  `paywall` (subscription page: title + feed abstract only), `abstract` (page unreadable: title +
+  feed abstract). Items: `kind` = `fact` (a number written in the quote: `value`, `consensus`,
+  `previous`; `surprise` = value − consensus only when one clause of the quote compares them) |
+  `opinion` (forecast or view, always signed: `who` = bank, analyst or official named in the text,
+  or the source itself for "we") | `event` (decision, speech, announcement); `assets` with a
+  `direction` (`bullish` `bearish` `neutral`) **only when the quote names the asset and a
+  directional word of that sign**; `driver`; `horizon` (only if written). Every `quote` is an
+  exact excerpt of the text read; an item that breaks a rule is dropped (counted in `n_rejected`).
+  Asset codes: FX pairs in market order as in `fx_calls` (`EUR/USD`, `USD/JPY`, `DXY` for the
+  dollar), `XAU/USD` `XAG/USD` `WTI` `BRENT` `NATGAS` `COPPER`, indices `SPX` `NDX` `DJI` `DE40`
+  `UK100` `FR40` `EU50` `JP225` `HK50`. A sheet's article stance per asset (`stances`) comes from
+  its signed opinions. The text tone (`tone`, EmbeddingProp, the engine that replaced FinBERT) is a
+  tone, never an opinion.
+  **Importance 1-3**, computed in code: points = source rank (central bank, statistical office,
+  multilateral 2; major press, wire, bank / fund research 1; aggregators — Seeking Alpha,
+  Investing.com, FXStreet, ForexLive, Nasdaq — 0, or 1 when the page carries a Reuters byline) +
+  surprise vs consensus (large ≥ max(0.2, 10 % of consensus) 2, small 1) + market driver (rates,
+  inflation, growth, labour, risk, energy, metals, liquidity, fx_policy with a macro word in the
+  quote, or a traded asset named: 1) + novelty (first report: 1); 3 if ≥ 4, 2 if 2-3, else 1. An
+  item with no zone and no traded asset (a company, a foreign economy) scores 0. **Dedup**: items
+  join the group of the earliest earlier item (≤ 72 h) reporting the same thing (same number and
+  indicator / words, or same holder and asset for an opinion); a group's importance is its best
+  member's points + 1: **the number of reprises never counts**. Gate before the LLM: academic
+  sources, dataset listings, single-company news and texts without macro words are not sent
+  (`status` `gated`, `reason`). Processing: newest first, in the background after each ingestion
+  pass (budget `BRIEFS_BUDGET_MIN`, default 25 min; lock `.briefs.lock`; a slow or absent LLM
+  never blocks ingestion); catch-up `scripts/article_briefs.py --days 7 [--budget-min M] [--max N]`;
+  per-pass cost (seconds per article, volume) appended to `logs/article_briefs.jsonl`.
 * **Events**: ForexFactory weekly JSON (this week + next week), 1 h memory cache, last good copy
   per file kept in `.events_cache.json` (the feed rate-limits with HTTP 429; next week appears
   late in the week). No hand-typed fallback calendar.
@@ -312,6 +343,49 @@ indicator families present per zone. Same body at `GET /api/macro/board`.
 | `days` | integer |  | 1-365, default 14 |
 | `zones` | string |  | comma-separated, e.g. `USD,EUR,GBP,JPY` |
 
+### 23. `GET /mcp/article_briefs`
+
+What the articles of a window say, sorted for analysis: **groups** of articles reporting the same
+thing, sorted by `importance` (3 → 1) then by latest date; each group gives `headline` (quote of its
+best item), `kind`, `who`, `zones`, `assets` (`directions_written`), `first_seen` / `last_seen`,
+`n_sources`, `sources` (ref, source, institution, `source_tier`, `text_access`, url) and `items`
+(every item with its exact `quote`, `value` / `consensus` / `previous` / `surprise`, `horizon`,
+`first_report`, ref and url of its article). **`desk_consensus`** per asset: latest view of each desk
+(bank, fund, central bank, multilateral) in the window — `bullish`, `bearish`, `neutral`, `holders`,
+`desk_net` = (bullish − bearish) / holders, `views` (holder, view, quote, ref) — then `tone` (mean
+EmbeddingProp tone of the articles citing the asset) and `gap_desk_minus_tone` (a flag, not a
+signal); press and unnamed authors go to `other_views`. `coverage`: sheets of the window by
+`status` and `text_access`, articles in the window. `method` repeats the rules. Same body at
+`GET /api/briefs`.
+
+Point-in-time: only items whose article was available (`available_at`) at `end`; group membership
+and `first_report` depend only on earlier items. `strict=true` also requires the sheet to have been
+written by `end` (backtests).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `hours` | number |  | window length, default 24 (72 = 3 d, 168 = 7 d) |
+| `days` | number |  | window in days (overrides `hours`) |
+| `zone` | string |  | USD EUR GBP JPY CHF CAD AUD NZD CNY SEK NOK INR MXN GLB |
+| `asset` | string |  | `EUR/USD`, `USD/JPY`, `DXY`, `XAU/USD`, `WTI`, `SPX`… (`EURUSD`, `gold` accepted) |
+| `min_importance` | integer |  | 1-3, default 1 |
+| `kinds` | string |  | comma-separated subset of `fact,opinion,event` |
+| `end` | date-time |  | window end, UTC, default now |
+| `strict` | boolean |  | default false |
+| `max_groups` | integer |  | ≤ 200, default 60 |
+
+Example: `GET /mcp/article_briefs?zone=GBP&hours=24&min_importance=2`.
+
+### 24. `GET /mcp/article_brief`
+
+One article's sheet: `text_access`, `chars_read`, `status` (`ok` `empty` `gated` `invalid`),
+`zones`, `assets`, `stances`, `novelty` (`new` | `repeat`), `importance`, `tone`, `model`,
+`llm_seconds`, `n_rejected`, `items`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `paper_id` | string | ✓ | uuid, `RP-xxxxxxxx` ref or prefix |
+
 ## Legacy aliases
 
 Old paths still answer (hidden from the schema): `/mcp/fx/calls` and `/mcp/get_transactions`
@@ -320,7 +394,8 @@ Old paths still answer (hidden from the schema): `/mcp/fx/calls` and `/mcp/get_t
 ## Citation workflow (Models-Macro)
 
 1. find: `papers_search` / `window_digest` / `get_central_banks`;
-2. read: `paper_fulltext` before quoting a number or a sentence;
+2. read: `article_briefs` (sorted sheets of the window) then `paper_fulltext` before quoting a
+   number or a sentence the sheets do not carry;
 3. cite: write `[RP-xxxxxxxx]` in the thesis or report text; `cite` returns the frozen card
    (title, institution, tier, published_date, precision, available_at, url, excerpt);
 4. Models-Macro checks at save time that `available_at` ≤ the thesis creation (or report cut)

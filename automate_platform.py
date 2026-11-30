@@ -3,6 +3,12 @@
 One pass every INGEST_INTERVAL seconds (default 1800). scripts/ingest.py holds
 a file lock, so a pass started from the UI or the MCP while this loop runs is
 skipped instead of racing on SQLite.
+
+After each pass, the article sheets (scripts/article_briefs.py, local LLM) are
+started in the background with a time budget (BRIEFS_BUDGET_MIN, default 25):
+the loop never waits for them, so a slow or absent LLM never delays
+ingestion. Their own lock makes a start while the previous pass still runs a
+no-op. BRIEFS_DISABLE=1 turns them off.
 """
 import os
 import subprocess
@@ -13,6 +19,26 @@ from datetime import datetime, timezone
 INTERVAL = int(os.environ.get("INGEST_INTERVAL", "1800"))
 PYTHON_PATH = os.environ.get("PYBIN", sys.executable)
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+BRIEFS_BUDGET_MIN = os.environ.get("BRIEFS_BUDGET_MIN", "25")
+BRIEFS_LOG = os.path.join(ROOT, "logs", "article_briefs.log")
+
+
+def start_briefs():
+    """Start one article-briefs pass in the background (never waited for)."""
+    if os.environ.get("BRIEFS_DISABLE") == "1":
+        return
+    try:
+        os.makedirs(os.path.dirname(BRIEFS_LOG), exist_ok=True)
+        log = open(BRIEFS_LOG, "a")
+        subprocess.Popen([PYTHON_PATH, "-u", os.path.join(ROOT, "scripts", "article_briefs.py"),
+                          "--days", "7", "--budget-min", BRIEFS_BUDGET_MIN],
+                         cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         start_new_session=True)
+        log.close()
+    except Exception as e:                          # never let the sheets stop the ingestion loop
+        print(f"[!] article briefs not started: {type(e).__name__}: {e}", flush=True)
 
 
 def run_worker():
@@ -26,6 +52,7 @@ def run_worker():
             print(f"[!] ingestion exited {e.returncode}", flush=True)
         except subprocess.TimeoutExpired:
             print("[!] ingestion pass exceeded 3 h, killed", flush=True)
+        start_briefs()
         time.sleep(INTERVAL)
 
 

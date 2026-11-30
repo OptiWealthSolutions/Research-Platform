@@ -72,6 +72,8 @@ def run_migrations():
         "asset_impacts": "JSON",
         "quant_taxonomy": "JSON",
         "macro_facts_at": "DATETIME",
+        "text_access": "VARCHAR",
+        "brief_at": "DATETIME",
     }
     added = []
     with engine.begin() as conn:

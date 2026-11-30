@@ -28,7 +28,7 @@ from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session, defer
 
 from . import events as ev
-from . import embedding_engine, fulltext, fxcalls, macrofacts, models, schemas, search
+from . import articlebriefs, embedding_engine, fulltext, fxcalls, macrofacts, models, schemas, search
 from . import sources as catalog
 from .database import get_db
 from .timeutil import available_at, iso_z, utcnow
@@ -429,6 +429,22 @@ CAPABILITIES = {c.name: c for c in [
     _cap("macro_board", "Per zone/geo/indicator: last actual, consensus, actual - consensus, forecasts (median, dispersion = max - min, institutions); every value quoted; method in the response.",
          {"days": {"type": "integer", "description": "1-365, default 14"},
           "zones": {"type": "string", "description": "Comma-separated, e.g. USD,EUR,GBP,JPY"}}),
+    _cap("article_briefs", "Sorted sheets of the articles of a window (24 h, 3 d, 7 d) for a zone or asset: groups of "
+         "articles reporting the same thing (dedup), sorted by importance 1-3 then date, each item an exact quote "
+         "of the text read (fact / opinion / event, written direction only); desks' consensus per asset "
+         "(bullish / bearish / neutral by institution) and its gap with the text tone (EmbeddingProp, a tone, "
+         "not a signal). Point-in-time with `end`.",
+         {"hours": {"type": "number", "description": "Window length in hours (default 24; 72 = 3 d, 168 = 7 d)."},
+          "days": {"type": "number", "description": "Window in days (overrides hours)."},
+          "zone": {"type": "string", "description": "USD EUR GBP JPY CHF CAD AUD NZD CNY SEK NOK INR MXN GLB"},
+          "asset": {"type": "string", "description": "EUR/USD, USD/JPY, DXY, XAU/USD, WTI, BRENT, SPX, NDX, DE40, JP225… (EURUSD and gold accepted)"},
+          "min_importance": {"type": "integer", "description": "1-3, default 1"},
+          "kinds": {"type": "string", "description": "Comma-separated subset of fact,opinion,event"},
+          "end": {"type": "string", "format": "date-time", "description": "Window end, UTC (default now). Point-in-time cut on the articles' available_at."},
+          "strict": {"type": "boolean", "description": "Also require the sheet to have been written by `end` (backtests)."},
+          "max_groups": {"type": "integer", "description": "<= 200, default 60"}}),
+    _cap("article_brief", "One article's sheet: what was read (full / paywall / abstract), zones, assets, stances, items with exact quotes, novelty, importance.",
+         {"paper_id": {"type": "string", "description": "uuid, RP-xxxxxxxx ref or prefix"}}, ["paper_id"]),
     _cap("get_events", "Upcoming high-impact events (ForexFactory).", {"limit": {"type": "integer"}, "include_medium": {"type": "boolean"}}),
     _cap("quant_search", "arXiv q-fin search.", {"q": {"type": "string"}, "asset": {"type": "string"}, "strategy": {"type": "string"}, "sort": {"type": "string"}, "limit": {"type": "integer"}}),
     _cap("get_digest", "Net sentiment over a list of paper ids.", {"ids": {"type": "array", "items": {"type": "string"}}}, ["ids"], method="POST"),
@@ -875,6 +891,36 @@ def mcp_macro_facts(zone: Optional[str] = None, indicator: Optional[str] = None,
     return {"window_days": days, "count": len(facts),
             "rule": "quote is an exact excerpt of the article and contains value; nothing is derived",
             "facts": facts}
+
+
+def _briefs_params(hours: float = Query(24, gt=0, le=24 * 30), days: Optional[float] = Query(None, gt=0, le=30),
+                   zone: Optional[str] = None, asset: Optional[str] = None,
+                   min_importance: int = Query(1, ge=1, le=3), kinds: Optional[str] = None,
+                   end: Optional[datetime] = None, strict: bool = False,
+                   max_groups: int = Query(60, ge=1, le=200)) -> dict:
+    ks = [k.strip() for k in kinds.split(",") if k.strip()] if kinds else None
+    if ks and any(k not in articlebriefs.KINDS for k in ks):
+        raise HTTPException(422, f"kinds: subset of {list(articlebriefs.KINDS)}")
+    if zone and zone.upper() not in articlebriefs.ZONES:
+        raise HTTPException(422, f"zone: one of {list(articlebriefs.ZONES)}")
+    return {"hours": days * 24 if days else hours, "zone": zone, "asset": asset, "min_importance": min_importance,
+            "kinds": ks, "end": _utc(end), "strict": strict, "max_groups": max_groups}
+
+
+@router.get("/mcp/article_briefs")
+def mcp_article_briefs(f: dict = Depends(_briefs_params), db: Session = Depends(get_db)):
+    return articlebriefs.aggregate(db, **f)
+
+
+@router.get("/mcp/article_brief")
+def mcp_article_brief(paper_id: str = Query(...), db: Session = Depends(get_db)):
+    found, errors = resolve_refs(db, [paper_id])
+    if not found:
+        raise HTTPException(404, errors.get(paper_id, "introuvable"))
+    d = articlebriefs.brief_dict(db, next(iter(found.values())).id)
+    if d is None:
+        raise HTTPException(404, "no sheet yet for this article (gated out or pending)")
+    return d
 
 
 @router.get("/mcp/macro_board")

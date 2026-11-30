@@ -53,10 +53,14 @@ class Paper(Base):
     # --- Full text (PDF or article body), fetched at analysis or on demand ---
     full_text = Column(Text, nullable=True)
     text_source = Column(String, nullable=True)        # pdf | html | abstract
+    text_access = Column(String, nullable=True)        # full | paywall | abstract (what was read)
     text_fetched_at = Column(DateTime, nullable=True)
 
     # --- Macro facts (backend/macrofacts.py): when they were last computed ---
     macro_facts_at = Column(DateTime, nullable=True)
+
+    # --- Article brief (backend/articlebriefs.py): when it was last attempted ---
+    brief_at = Column(DateTime, nullable=True)
 
 
 class MacroFact(Base):
@@ -83,4 +87,62 @@ class MacroFact(Base):
     method = Column(String, nullable=False)             # regex | llm
     confidence = Column(Float, nullable=False)
     event_id = Column(String, nullable=True)            # ForexFactory event (see /api/events)
+    created_at = Column(DateTime, default=utcnow)
+
+
+class ArticleBrief(Base):
+    """One sorted sheet per article (backend/articlebriefs.py): what was read,
+    which zones / assets it touches, the author's stance per asset, novelty and
+    importance. Point-in-time key: `available_at` (the article's, see
+    timeutil.available_at); `created_at` says when the sheet was written."""
+    __tablename__ = "article_briefs"
+
+    paper_id = Column(String, primary_key=True)
+    source = Column(String, index=True)
+    institution = Column(String, nullable=True)
+    source_tier = Column(Integer, nullable=True)        # 1 official | 2 major press / desk research | 3 aggregator
+    published_date = Column(DateTime, nullable=True)
+    available_at = Column(DateTime, index=True, nullable=True)
+    text_access = Column(String, nullable=True)         # full | paywall | abstract (what the LLM read)
+    chars_read = Column(Integer, nullable=True)         # characters given to the LLM
+    status = Column(String, nullable=False)             # ok | empty | gated | invalid | llm_error
+    reason = Column(String, nullable=True)              # gate reason / error class
+    zones = Column(JSON, default=[])
+    assets = Column(JSON, default=[])
+    stances = Column(JSON, default=[])                  # [{asset, stance, holder, quote}]
+    recap = Column(Integer, default=0)                  # the article says it repeats earlier news
+    novelty = Column(String, nullable=True)             # new | repeat (from the dedup groups)
+    importance = Column(Integer, nullable=True)         # 1..3, max over its items
+    n_items = Column(Integer, default=0)
+    n_rejected = Column(Integer, default=0)             # LLM items dropped by validation
+    model = Column(String, nullable=True)
+    prompt_version = Column(String, nullable=True)
+    llm_seconds = Column(Float, nullable=True)
+    fetch_seconds = Column(Float, nullable=True)
+    created_at = Column(DateTime, default=utcnow, index=True)
+
+
+class BriefItem(Base):
+    """A fact / opinion / event of an article, tied to its exact quote."""
+    __tablename__ = "brief_items"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    paper_id = Column(String, index=True, nullable=False)
+    available_at = Column(DateTime, index=True, nullable=True)
+    source_tier = Column(Integer, nullable=True)
+    kind = Column(String, nullable=False)               # fact | opinion | event
+    quote = Column(Text, nullable=False)                # exact excerpt of the text read
+    who = Column(String, nullable=True)                 # author / institution / actor
+    value = Column(Float, nullable=True)
+    consensus = Column(Float, nullable=True)
+    previous = Column(Float, nullable=True)
+    surprise = Column(Float, nullable=True)             # value - consensus, both in the quote
+    zones = Column(JSON, default=[])
+    assets = Column(JSON, default=[])                   # [{asset, direction}] direction only if written
+    driver = Column(String, nullable=True)
+    horizon = Column(String, nullable=True)
+    base_points = Column(Integer, nullable=True)        # importance points without novelty
+    importance = Column(Integer, nullable=True)         # 1..3 for this item in this article
+    group_id = Column(String, index=True, nullable=True)
+    is_first = Column(Integer, nullable=True)           # first report of its group
     created_at = Column(DateTime, default=utcnow)

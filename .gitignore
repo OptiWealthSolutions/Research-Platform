@@ -21,6 +21,7 @@ build/
 # runtime state (2026-11-13)
 logs/
 .ingest.lock
+.briefs.lock
 .ingest_status.json
 .events_cache.json
 research.db-shm
