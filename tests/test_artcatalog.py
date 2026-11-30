@@ -260,6 +260,7 @@ class TestColumns:
         add(db, _uuid(3), "AUD/USD Price Forecast: pair under pressure", source="FXStreet Macro")
         add(db, _uuid(4), 'ENV_WASELV - "Dataset: updated structure and data"', source="Eurostat Euro Indicators")
         add(db, _uuid(5), "Acme Corp Inc. notice of delisting", source="Investing.com")
+        add(db, _uuid(6), "Federal Reserve: Policy divisions cloud December decision - Rabobank", source="FXStreet Macro")
         arts = {a["ref"][-1]: a for a in build(db, hours=24)["articles"]}
         from backend import sources
         if sources.category_of("Federal Reserve Press") == "central_bank":
@@ -269,6 +270,7 @@ class TestColumns:
         assert arts["3"]["type"] == "opinion"
         assert arts["4"]["type"] == "other" and arts["4"]["score"] == 0
         assert arts["5"]["type"] == "company"
+        assert arts["6"]["type"] == "opinion"         # desk byline after the dash
 
 
 # ---------------------------------------------------------------------------

@@ -176,6 +176,7 @@ _OPINION_TITLE = re.compile(
     re.I)
 _SUPPLY = re.compile(r"\b(?:opec\+?|output|production|supply|supplies|inventor(?:y|ies)|stockpiles?|pipeline|refiner\w*|"
                      r"exports?|shipments?|strike|outage|sanction\w*)\b", re.I)
+_BYLINE = re.compile(r"\s[-–—]\s*([A-Z][\w&.' ]{1,40})\s*$")
 _ASSET_SKIP = {"hg", "cac", "dow", "s&p", "oil", "crude"}
 
 
@@ -360,6 +361,9 @@ def type_of(paper, top: Optional[str], themes: Optional[dict[str, float]] = None
         return "company"
     if _OPINION_TITLE.search(title):
         return "opinion"
+    m = _BYLINE.search(title)                  # "Fed: three hikes expected - Deutsche Bank"
+    if m and ab.is_desk(m.group(1)):
+        return "opinion"
     if top is None:
         return "other"
     ty = THEMES[top][0]
@@ -541,6 +545,10 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
             out.append(r)
         rows = out
     total = len(rows)
+    by_type: dict[str, int] = {}
+    for r in rows:
+        by_type[r["type"]] = by_type.get(r["type"], 0) + 1
+    n_groups = len({r["grp"] for r in rows})
     if limit:
         rows = rows[:limit]
     for i, r in enumerate(rows, 1):
@@ -549,12 +557,10 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
 
     cov = {"articles": len(papers), "listed": total, "embedded": sum(1 for p, _ in papers if p.id in vecs),
            "embed_seconds": embed_seconds, "embed_model": model, "embed_error": embed_error,
-           "access": {}, "type": {}, "groups": len({r["grp"] for r in rows})}
+           "access": {}, "type": by_type, "groups": n_groups}
     for p, _ in papers:
         a, _c = access_of(p)
         cov["access"][a] = cov["access"].get(a, 0) + 1
-    for r in rows:
-        cov["type"][r["type"]] = cov["type"].get(r["type"], 0) + 1
     return {"window": {"start": iso_z(start), "end": iso_z(end), "hours": hours},
             "filters": {"min_score": min_score, "types": types, "zone": zone, "collapse": collapse},
             "coverage": cov, "count": len(rows), "articles": rows, "method": METHOD}
