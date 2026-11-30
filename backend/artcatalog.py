@@ -464,12 +464,12 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
     end = end or utcnow()
     papers, start = window_papers(db, hours=hours, end=end)
     t0 = time.monotonic()
+    vecs, protos, embed_error = {}, None, None
     if embed is None:
         try:
             model, embed = get_embedder()
-        except Exception:
-            embed = None
-    vecs, protos, embed_error = {}, None, None
+        except Exception as e:                 # Ollama down: say so, catalogue by date
+            embed, embed_error = None, f"embedder indisponible ({type(e).__name__}: {e})"[:200]
     if embed is not None:
         try:
             protos = prototypes(model, embed)
@@ -477,6 +477,9 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
                                   budget_seconds=embed_budget_seconds)
         except Exception as e:                 # embedder down: catalogue by date, no score
             embed_error = f"{type(e).__name__}: {e}"[:200]
+    if papers and not vecs and embed_error is None:
+        embed_error = ("aucun vecteur : embedder Qwen injoignable (Ollama sur 127.0.0.1:11434 ?) ; "
+                       "lignes classées par date, sans score")
     embed_seconds = round(time.monotonic() - t0, 1)
 
     pids = [p.id for p, _ in papers]

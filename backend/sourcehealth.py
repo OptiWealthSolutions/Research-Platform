@@ -1,12 +1,14 @@
 """Health of each catalogued source, shared by `/api/health` (UI) and
 `/mcp/platform_health` (agents, Horacle Orchestrator freshness guard).
 
-Status of an ingested source, from the date of its newest stored item and
-the source's own cadence (`max_age` in backend/sources.py, 30 days by
-default; quarterly publications get more):
-  healthy  newest item <= max(7, max_age // 4) days old
-  warning  <= max_age days old
-  error    older than max_age, or nothing stored
+Status of an ingested source, from the newest of (a) its newest stored item
+and (b) the newest item seen in its feed / listing at the last read (items
+deduplicated into another source still prove the feed is alive), and from the
+source's cadence:
+  no `max_age` (daily sources): healthy <= 7 days, warning <= 30, error beyond;
+  `max_age` set (monthly / quarterly publications, backend/sources.py):
+      healthy <= 3/4 of max_age, warning <= max_age, error beyond;
+  error as well when nothing was ever stored or seen.
 `portal` (link-only desks) and `retired` (feeds that died upstream, kept so
 that their stored rows keep their category) are never errors.
 
@@ -33,7 +35,8 @@ def status_of(src: dict, last: Optional[datetime], now: datetime) -> tuple[str, 
         return "error", None
     days = (now - last).days
     max_age = src.get("max_age") or DEFAULT_MAX_AGE
-    if days <= max(7, max_age // 4):
+    healthy = round(0.75 * max_age) if src.get("max_age") else 7
+    if days <= healthy:
         return "healthy", days
     if days <= max_age:
         return "warning", days
@@ -80,13 +83,19 @@ def rows(db, now: datetime) -> list[dict]:
                       .filter(models.Paper.published_date <= now)
                       .group_by(models.Paper.source).all())
     errors = ingest_mod.get_source_errors()
+    seen_upstream = ingest_mod.get_feed_newest()
     out = []
     for s in catalog.CATALOG:
-        last = last_dates.get(s["name"])
+        stored = last_dates.get(s["name"])
+        up = seen_upstream.get(s["name"])
+        up = datetime.fromisoformat(up) if up else None
+        last = max([d for d in (stored, up) if d is not None], default=None)
         status, days = status_of(s, last, now)
         err = errors.get(s["name"]) if status not in NOT_INGESTED else None
         out.append({"name": s["name"], "kind": s["kind"], "category": s["category"], "zone": s["zone"],
                     "last_published": last.strftime("%Y-%m-%dT%H:%M:%SZ") if last else None,
+                    "last_stored": stored.strftime("%Y-%m-%dT%H:%M:%SZ") if stored else None,
+                    "last_seen_upstream": up.strftime("%Y-%m-%dT%H:%M:%SZ") if up else None,
                     "days_since_last": days, "max_age_days": s.get("max_age") or DEFAULT_MAX_AGE,
                     "status": status, "total_docs": counts.get(s["name"], 0), "last_error": err,
                     "fix": fix_hint(s, status, err), "note": s.get("note"),

@@ -307,6 +307,16 @@ class TestVectors:
         assert doc["coverage"]["embed_error"].startswith("ConnectionError")
         assert [a["ref"] for a in doc["articles"]] == ["RP-00000002", "RP-00000001"]
 
+    def test_embedder_dies_after_prototypes_is_reported(self, db):
+        add(db, _uuid(1), "Inflation rose", hours_ago=3)
+        C._PROTO_CACHE[("late@256", C.PROTO_VERSION)] = {"names": [], "vecs": None}
+
+        def down(texts):
+            raise ConnectionError("ollama down")
+        doc = build(db, hours=24, embed=down, model="late@256")
+        assert doc["coverage"]["embedded"] == 0
+        assert "Ollama" in doc["coverage"]["embed_error"]
+
 
 # ---------------------------------------------------------------------------
 # route

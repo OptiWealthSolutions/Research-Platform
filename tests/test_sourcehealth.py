@@ -35,9 +35,15 @@ class TestStatus:
 
     def test_quarterly_source_not_an_error_after_a_month(self):
         s = src(max_age=100)
-        assert sourcehealth.status_of(s, NOW - timedelta(days=20), NOW)[0] == "healthy"
-        assert sourcehealth.status_of(s, NOW - timedelta(days=60), NOW)[0] == "warning"
+        assert sourcehealth.status_of(s, NOW - timedelta(days=60), NOW)[0] == "healthy"
+        assert sourcehealth.status_of(s, NOW - timedelta(days=90), NOW)[0] == "warning"
         assert sourcehealth.status_of(s, NOW - timedelta(days=101), NOW)[0] == "error"
+
+    def test_monthly_release_healthy_between_two_prints(self):
+        s = src(max_age=45)                          # CPI: one release a month
+        assert sourcehealth.status_of(s, NOW - timedelta(days=30), NOW)[0] == "healthy"
+        assert sourcehealth.status_of(s, NOW - timedelta(days=40), NOW)[0] == "warning"
+        assert sourcehealth.status_of(s, NOW - timedelta(days=46), NOW)[0] == "error"
 
     def test_portal_and_retired_never_errors(self):
         assert sourcehealth.status_of(src(kind="portal"), None, NOW)[0] == "portal"
@@ -153,11 +159,16 @@ class TestConditionalGet:
             sent[url] = dict(headers)
             return R()
         monkeypatch.setattr(ingest.requests, "get", fake_get)
-        cache = {"https://a/feed": {"etag": "E1"}, "https://b/feed": {"etag": "E2"}}
+        cache = {"https://a/feed": {"etag": "E1", "newest": "2026-11-29T10:00:00"},
+                 "https://b/feed": {"etag": "E2", "newest": "2026-11-29T10:00:00"},
+                 "https://c/feed": {"etag": "E3"}}
         ingest._fetch_rss_worker(("A", "https://a/feed"), cache, fresh={"A"})
         ingest._fetch_rss_worker(("B", "https://b/feed"), cache, fresh={"A"})
         assert sent["https://a/feed"].get("If-None-Match") == "E1"
         assert "If-None-Match" not in sent["https://b/feed"]       # nothing recent stored: full feed
+        ingest._fetch_rss_worker(("C", "https://c/feed"), cache, fresh={"A", "C"})
+        assert "If-None-Match" not in sent["https://c/feed"]       # feed date unknown: full feed
+        assert ingest.SOURCE_FEED_NEWEST.get("A") == "2026-11-29T10:00:00"   # 304 keeps the feed date
 
     def test_fresh_sources_from_db(self):
         from sqlalchemy import create_engine

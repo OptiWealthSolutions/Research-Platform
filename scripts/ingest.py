@@ -23,6 +23,23 @@ import fcntl
 # Dictionnaire global pour suivre la dernière erreur par source
 # Clé: nom de la source, Valeur: message d'erreur (str) ou None si succès
 SOURCE_LAST_ERROR: dict = {}
+# newest publication date seen in each source's feed / listing at its last read
+# (ISO). A feed whose items are all deduplicated into another source (FOMC
+# statements in both "Fed Press" and "Fed Monetary Policy") is still alive.
+SOURCE_FEED_NEWEST: dict = {}
+
+
+def _note_newest(source_name: str, dates):
+    ds = [d for d in dates if d is not None and d <= utcnow() + timedelta(days=1)]
+    if ds:
+        SOURCE_FEED_NEWEST[source_name] = max(ds).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def get_feed_newest() -> dict:
+    """Newest date seen upstream per source (this process, else last pass)."""
+    out = dict(last_status().get("feed_newest") or {})
+    out.update(SOURCE_FEED_NEWEST)
+    return out
 
 
 def get_source_errors() -> dict:
@@ -397,7 +414,10 @@ def _fetch_rss_worker(item, cache, fresh=None):
     source_name, url = item
     hdrs = dict(get_headers())
     meta = cache.get(url, {})
-    conditional = fresh is None or source_name in fresh
+    # Validators only when the source has recent rows AND we know the feed's
+    # newest date (kept in the cache meta): a 304 then still tells the health
+    # check how fresh the feed is.
+    conditional = fresh is None or (source_name in fresh and bool(meta.get("newest")))
     if conditional and meta.get("etag"):
         hdrs["If-None-Match"] = meta["etag"]
     if conditional and meta.get("last_modified"):
@@ -413,6 +433,8 @@ def _fetch_rss_worker(item, cache, fresh=None):
                     resp = alt
             if resp.status_code == 304:
                 _record_success(source_name)
+                if meta.get("newest"):
+                    SOURCE_FEED_NEWEST.setdefault(source_name, meta["newest"])
                 return source_name, url, "304", None, meta
             resp.raise_for_status()
             new_meta = {
@@ -436,6 +458,7 @@ def _fetch_rss_worker(item, cache, fresh=None):
 
 def _insert_parsed_feed(db, source_name, feed, seen, seen_sigs):
     added = 0
+    newest = []
     for entry in feed.entries:
         source_url = entry.get("link")
         pdf_url = None
@@ -457,6 +480,8 @@ def _insert_parsed_feed(db, source_name, feed, seen, seen_sigs):
             summary_txt = "Topics: " + ", ".join(tag_terms[:8])
 
         pub, precision = _parse_date(entry)
+        if precision != "suspect":
+            newest.append(pub)
         if add_paper(db, seen, seen_sigs,
                      title=entry.get("title", "Untitled"),
                      authors=entry.get("author", source_name),
@@ -467,6 +492,7 @@ def _insert_parsed_feed(db, source_name, feed, seen, seen_sigs):
                      image_url=extract_cover_from_entry(entry)):
             added += 1
     db.commit()
+    _note_newest(source_name, newest)
     if feed.entries:
         _record_success(source_name)   # 0 new = everything already stored, not an error
     else:
@@ -494,6 +520,8 @@ def ingest_rss_parallel(db, sources_dict, seen, seen_sigs, max_workers=12):
             print(f"    [!] {source_name}: {status}")
             continue
         added = _insert_parsed_feed(db, source_name, feed, seen, seen_sigs)
+        if new_meta is not None and SOURCE_FEED_NEWEST.get(source_name):
+            cache[url] = {**new_meta, "newest": SOURCE_FEED_NEWEST[source_name]}
         print(f"    + {source_name}: {added} new (of {len(feed.entries)})")
         total_added += added
 
@@ -636,6 +664,7 @@ def scrape_articles(db, cfg, seen, seen_sigs):
     if rejected:                       # sitemap pages too old / undated: not fetched again
         skip[name] = (skip.get(name, []) + rejected)[-5000:]
         _save_sitemap_skip(skip)
+    _note_newest(name, [r.get("date") for r in rows])
     added = 0
     for r in rows:
         if add_paper(db, seen, seen_sigs, title=r["title"], source=name,
@@ -809,6 +838,9 @@ def _write_status(new, analyzed, only=None):
         doc = {k: prev.get(k) for k in ("finished_at", "new", "analyzed")}
         doc["partial_pass"] = {"at": utcnow().isoformat() + "Z", "sources": sorted(only), "new": new}
     doc["errors"] = errors
+    newest = dict(last_status().get("feed_newest") or {})     # a 304 keeps the previous reading
+    newest.update(SOURCE_FEED_NEWEST)
+    doc["feed_newest"] = newest
     try:
         with open(_STATUS_PATH, "w") as f:
             json.dump(doc, f)
