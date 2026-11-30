@@ -69,6 +69,7 @@ PROMPT_VERSION = "ab-3"
 DEFAULT_MODEL = "lfm3:latest"     # same LFM-3 as macro_facts and the analysis layer
 MAX_CHARS_READ = 7000           # characters of the text given to the LLM
 GROUP_WINDOW_HOURS = 72
+REGROUP_EVERY = 40              # articles filed between two dedup passes during a run
 
 # ---------------------------------------------------------------------------
 # closed vocabularies
@@ -738,6 +739,10 @@ def _assets_of(raw_assets, quote: str, rejected: list, *, keep_direction: bool =
 
 _WE_VIEW = re.compile(r"\b(?:we|our)\b[^.;]{0,40}?\b(?:expect\w*|forecasts?|estimate\w*|see|look(?:ing)?\s+for|"
                       r"project\w*|think|believe|anticipate|pencil\w*|outlook|view|call|target\w*|favou?r)\b", re.I)
+_BOILERPLATE = re.compile(r"insights team is a group|market education|this (?:story|article) was (?:corrected|updated)|"
+                          r"subscribe|newsletter|disclaimer|all rights reserved|cookies?\b|sign up|follow us|"
+                          r"click here|read more|related articles?|editor's note|terms of (?:use|service)|"
+                          r"(?:written|produced) by .{0,40} at \w+\.com|advertisement", re.I)
 _EXPECT_CUE = re.compile(r"expect\w*|consensus|forecast\w*|estimate\w*|poll\w*|survey\w*|anticipat\w*|median|"
                          r"\bexp\.?(?!\w)|f'?cast|predict\w*|projected", re.I)
 _PREV_CUE = re.compile(r"\b(?:prior|previous\w*|prev\.?|from|after|last|revised|earlier|preceding|before)\b", re.I)
@@ -797,6 +802,9 @@ def validate(raw: str | dict, text: str, paper) -> Brief:
         quote, exact = locate_quote(x.quote, text, ntext)
         if not quote:
             rejected.append({"why": "quote_not_in_text", "quote": (x.quote or "")[:120]})
+            continue
+        if _BOILERPLATE.search(quote):
+            rejected.append({"why": "boilerplate", "quote": quote[:120]})
             continue
         if quote in seen_quotes:
             continue
@@ -1126,6 +1134,9 @@ def regroup(db, days: int = 9) -> dict:
             .order_by(BriefItem.available_at, BriefItem.id).all())
     win = timedelta(hours=GROUP_WINDOW_HOURS)
     done: list[dict] = []
+    for r in [r for r in rows if _BOILERPLATE.search(r.quote or "")]:
+        db.delete(r)                                     # page furniture filed by an older version
+    rows = [r for r in rows if not _BOILERPLATE.search(r.quote or "")]
     for r in rows:
         d = {"id": r.id, "paper_id": r.paper_id, "kind": r.kind, "who": r.who, "zones": r.zones or [],
              "assets": r.assets or [], "value": r.value, "quote": r.quote, "at": r.available_at,
@@ -1247,6 +1258,8 @@ def run(db, *, days: float = 7, budget_seconds: Optional[float] = None, max_arti
             if "seconds" in res:
                 stats["llm_seconds"] += res["seconds"]
             consecutive_errors = consecutive_errors + 1 if st == "llm_error" else 0
+            if st in ("ok", "empty") and (stats["ok"] + stats["empty"]) % REGROUP_EVERY == 0:
+                regroup(db)                              # long catch-ups: groups stay current on the way
             if verbose and st != "gated":
                 log(f"  [{st:9s}] {res.get('seconds', 0):5.1f}s {res.get('items', 0):2d} it  "
                     f"{p.source[:18]:18s} {p.title[:70]}")

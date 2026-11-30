@@ -351,3 +351,9 @@ def test_named_expectation_is_opinion():
     b = ab.validate({"items": [item(kind="event", quote=txt, who="Rabobank", driver="rates")]}, txt,
                     paper(source="FXStreet Analysis"))
     assert b.items[0].kind == "opinion" and b.items[0].who == "Rabobank"
+
+
+def test_boilerplate_is_dropped():
+    txt = "The FXStreet Insights Team is a group of journalists that handpicks market observations by 3 experts."
+    b = ab.validate({"items": [item(kind="event", quote=txt)]}, txt, paper(source="FXStreet Macro"))
+    assert b.items == [] and b.rejected[0]["why"] == "boilerplate"
