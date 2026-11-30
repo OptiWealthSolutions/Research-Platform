@@ -339,31 +339,8 @@ def citation(p) -> dict:
 
 
 def _src_health(db: Session):
-    from scripts import ingest as ingest_mod
-    now = utcnow()
-    counts = dict(db.query(models.Paper.source, func.count(models.Paper.id)).group_by(models.Paper.source).all())
-    last_dates = dict(db.query(models.Paper.source, func.max(models.Paper.published_date))
-                      .filter(models.Paper.published_date <= now)
-                      .group_by(models.Paper.source).all())
-    errors = ingest_mod.get_source_errors()
-    rows = []
-    for s in catalog.CATALOG:
-        last = last_dates.get(s["name"])
-        if s["kind"] == "portal":
-            status = "portal"            # link-only desk, never ingested: not an error
-            days = None
-        elif last is None:
-            status, days = "error", None
-        else:
-            days = (now - last).days
-            status = "healthy" if days <= 7 else "warning" if days <= 30 else "error"
-        rows.append({"name": s["name"], "kind": s["kind"], "category": s["category"], "zone": s["zone"],
-                     "last_published": iso_z(last), "days_since_last": days, "status": status,
-                     "total_docs": counts.get(s["name"], 0), "last_error": errors.get(s["name"]),
-                     "feed": s.get("feed"), "portal": s.get("portal")})
-    order = {"error": 0, "warning": 1, "healthy": 2, "portal": 3}
-    rows.sort(key=lambda x: (order.get(x["status"], 9), x["name"]))
-    return rows
+    from . import sourcehealth
+    return sourcehealth.rows(db, utcnow())
 
 
 # ---------------------------------------------------------------------------
@@ -619,7 +596,7 @@ def mcp_window_digest(start: datetime = Query(...), end: Optional[datetime] = No
 @router.get("/mcp/platform/health", include_in_schema=False)
 def mcp_platform_health(detailed: bool = True, db: Session = Depends(get_db)):
     rows = _src_health(db)
-    ingested = [r for r in rows if r["status"] != "portal"]
+    ingested = [r for r in rows if r["status"] not in ("portal", "retired")]
     n_err = sum(r["status"] == "error" for r in ingested)
     n_warn = sum(r["status"] == "warning" for r in ingested)
     overall = "error" if n_err > len(ingested) * 0.25 else "degraded" if (n_err or n_warn) else "healthy"
@@ -629,7 +606,8 @@ def mcp_platform_health(detailed: bool = True, db: Session = Depends(get_db)):
         zs[r["zone"]][r["status"]] += 1
     return {"overall": overall, "now_utc": iso_z(utcnow()),
             "counts": {"ingested_sources": len(ingested), "error": n_err, "warning": n_warn,
-                       "portal": len(rows) - len(ingested)},
+                       "portal": sum(r["status"] == "portal" for r in rows),
+                       "retired": sum(r["status"] == "retired" for r in rows)},
             "zones_summary": zs,
             "sources": rows if detailed else [{"name": r["name"], "status": r["status"]} for r in rows]}
 

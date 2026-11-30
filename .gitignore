@@ -28,3 +28,4 @@ research.db-shm
 research.db-wal
 data/
 .DS_Store
+.sitemap_skip.json

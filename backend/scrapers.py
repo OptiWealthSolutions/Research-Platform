@@ -146,7 +146,98 @@ def _render_html(url, *, wait, timeout):
             browser.close()
 
 
-def scrape_site(cfg, *, timeout=25):
+def _get(url, timeout):
+    """GET with a Chrome TLS fingerprint fallback on 403 / 429 (CDN bot walls)."""
+    resp = requests.get(url, headers=HEADERS, timeout=timeout)
+    if resp.status_code in (403, 429):
+        try:
+            from .netguard import impersonated_get
+        except ImportError:
+            from backend.netguard import impersonated_get
+        alt = impersonated_get(url, headers=HEADERS, timeout=timeout)
+        if alt is not None and alt.status_code == 200:
+            return alt
+    resp.raise_for_status()
+    return resp
+
+
+_META_DATE_KEYS = ("article:published_time", "datePublished", "publish_date", "publication_date",
+                   "citation_publication_date", "dc.date", "dcterms.date", "date")
+
+
+def _meta(html, key):
+    k = re.escape(key)
+    m = (re.search(r'<meta[^>]+(?:property|name|itemprop)=["\']%s["\'][^>]*content=["\']([^"\']+)' % k, html, re.I)
+         or re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name|itemprop)=["\']%s["\']' % k, html, re.I))
+    return m.group(1).strip() if m else None
+
+
+def page_title_date(html):
+    """(title, publication date) of an article page: og:title / <title>;
+    article:published_time, JSON-LD datePublished or the first <time datetime>."""
+    import html as htmllib
+    title = _meta(html, "og:title")
+    if not title:
+        m = re.search(r"<title[^>]*>([^<]+)", html, re.I)
+        title = m.group(1) if m else None
+    if title:
+        title = htmllib.unescape(title)
+        title = re.split(r"\s+[|–—]\s+", title)[0].strip()       # "Headline | Man Group"
+    date = None
+    for k in _META_DATE_KEYS:
+        v = _meta(html, k)
+        if v and re.search(r"20\d\d", v):
+            date = _parse(v)
+            if date:
+                break
+    if date is None:
+        m = re.search(r'"datePublished"\s*:\s*"([^"]+)"', html)
+        if m:
+            date = _parse(m.group(1))
+    if date is None:
+        m = re.search(r'<time[^>]+datetime="([^"]+)"', html)
+        if m:
+            date = _parse(m.group(1))
+    return title, date
+
+
+def scrape_sitemap(cfg, *, known=frozenset(), timeout=25, rejected=None):
+    """Sites whose listing is rendered by JavaScript or walled, but which
+    publish a sitemap: article URLs come from the sitemap (`sitemap`,
+    `link_re`), newest `lastmod` first; each new URL's page gives the title
+    and the publication date. Without a page date, `lastmod` is used: it is
+    never earlier than the publication, so the row is never available too
+    early. URLs already stored (`known`) are not fetched again."""
+    link_re = re.compile(cfg["link_re"], re.I)
+    xml = _get(cfg["sitemap"], timeout).text
+    ents = re.findall(r"<url>\s*<loc>\s*([^<\s]+)\s*</loc>(?:\s*<lastmod>\s*([^<\s]+)\s*</lastmod>)?", xml)
+    ents = [(u, lm) for u, lm in ents if link_re.search(u) and u not in known]
+    if any(lm for _u, lm in ents):
+        ents.sort(key=lambda e: e[1] or "", reverse=True)
+    max_age = cfg.get("max_age_days", 120)
+    floor = utcnow() - timedelta(days=max_age)
+    out = []
+    for url, lastmod in ents[:cfg.get("max_new", 12)]:
+        lm = _parse(lastmod) if lastmod else None
+        if lm and lm < floor:
+            if rejected is not None:
+                rejected.append(url)
+            continue
+        try:
+            html = _get(url, timeout).text
+        except Exception:
+            continue
+        title, date = page_title_date(html)
+        date = date or lm
+        if not title or len(title) < cfg.get("min_title", 12) or date is None or date < floor:
+            if rejected is not None:              # old or undated page: not fetched again
+                rejected.append(url)
+            continue
+        out.append({"title": _clean_title(title), "url": url, "date": date})
+    return out
+
+
+def scrape_site(cfg, *, timeout=25, known=frozenset(), rejected=None):
     """Return a list of {title, url, date} dicts for one institution config.
 
     cfg keys: url, link_re (regex str), base, date_mode (parent|text|url|none),
@@ -161,6 +252,8 @@ def scrape_site(cfg, *, timeout=25):
     min_title = cfg.get("min_title", 28)
     cap = cfg.get("max", 30)
     base = cfg["base"]
+    if cfg.get("sitemap"):
+        return scrape_sitemap(cfg, known=known, timeout=timeout, rejected=rejected)
 
     if cfg.get("render"):
         markup = _render_html(cfg["url"], wait=cfg.get("wait", 4), timeout=timeout)

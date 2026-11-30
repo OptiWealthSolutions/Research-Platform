@@ -13,6 +13,8 @@ serves the whole catalog as the provenance map and powers the Central Banks
   - "scrape"  -> auto-ingested by scraping a listing page (best-effort)
   - "portal"  -> not auto-ingested (JS-gated / login-walled); registered so the
                  UI can still surface the desk and link straight to its portal
+  - "retired" -> feed that died upstream: no longer ingested, kept so that the
+                 rows already stored keep their institution and category
 """
 
 # Monetary-zone metadata used by the Central Banks view.
@@ -41,11 +43,16 @@ CATEGORIES = {
 }
 
 
-def _s(name, institution, domain, *, kind, category, zone, feed=None, portal=None, scrape=None):
+def _s(name, institution, domain, *, kind, category, zone, feed=None, portal=None, scrape=None,
+       max_age=None, note=None):
+    """max_age: days without a new item after which the source counts as
+    broken (default 30; quarterly publications get more). note: why a
+    source was replaced, retired or turned into a portal."""
     return {
         "name": name, "institution": institution, "domain": domain,
         "kind": kind, "category": category, "zone": zone,
         "feed": feed, "portal": portal, "scrape": scrape,
+        "max_age": max_age, "note": note,
     }
 
 
@@ -58,7 +65,7 @@ CATALOG = [
        portal="https://www.federalreserve.gov/newsevents/pressreleases.htm"),
     _s("Fed Monetary Policy", "Federal Reserve Board", "federalreserve.gov", kind="rss",
        category="central_bank", zone="USD", feed="https://www.federalreserve.gov/feeds/press_monetary.xml",
-       portal="https://www.federalreserve.gov/monetarypolicy.htm"),
+       portal="https://www.federalreserve.gov/monetarypolicy.htm", max_age=60),
     _s("Fed Speeches", "Federal Reserve Board", "federalreserve.gov", kind="rss",
        category="central_bank", zone="USD", feed="https://www.federalreserve.gov/feeds/speeches.xml",
        portal="https://www.federalreserve.gov/newsevents/speeches.htm"),
@@ -67,7 +74,7 @@ CATALOG = [
        portal="https://www.federalreserve.gov/econres/feds/index.htm"),
     _s("Fed Board (IFDP)", "Federal Reserve Board", "federalreserve.gov", kind="rss",
        category="central_bank", zone="USD", feed="https://www.federalreserve.gov/feeds/ifdp.xml",
-       portal="https://www.federalreserve.gov/econres/ifdp/index.htm"),
+       portal="https://www.federalreserve.gov/econres/ifdp/index.htm", max_age=60),
     _s("Fed NY Liberty St", "Fed Reserve Bank of New York", "newyorkfed.org", kind="rss",
        category="central_bank", zone="USD", feed="https://libertystreeteconomics.newyorkfed.org/feed/",
        portal="https://libertystreeteconomics.newyorkfed.org/"),
@@ -93,19 +100,25 @@ CATALOG = [
     _s("BoE Statistics", "Bank of England", "bankofengland.co.uk", kind="rss",
        category="central_bank", zone="GBP", feed="https://www.bankofengland.co.uk/rss/statistics",
        portal="https://www.bankofengland.co.uk/statistics"),
-    _s("BoE Bank Overground", "Bank of England", "bankofengland.co.uk", kind="rss",
+    _s("BoE Bank Overground", "Bank of England", "bankofengland.co.uk", kind="retired",
        category="central_bank", zone="GBP", feed="https://www.bankofengland.co.uk/rss/bank-overground",
-       portal="https://www.bankofengland.co.uk/bank-overground"),
+       portal="https://www.bankofengland.co.uk/bank-overground",
+       note="Flux figé depuis le 2025-10-24 ; remplacé par BoE Bank Underground (blog du personnel de la BoE)."),
+    _s("BoE Bank Underground", "Bank of England", "bankunderground.co.uk", kind="rss",
+       category="central_bank", zone="GBP", feed="https://bankunderground.co.uk/feed/",
+       portal="https://bankunderground.co.uk/", max_age=45,
+       note="Remplace BoE Bank Overground (flux figé depuis octobre 2025)."),
     _s("Bundesbank", "Deutsche Bundesbank", "bundesbank.de", kind="scrape",
        category="central_bank", zone="EUR",
        portal="https://www.bundesbank.de/en/publications/research/discussion-papers",
        scrape={"url": "https://www.bundesbank.de/en/publications/research/discussion-papers",
                "href_contains": "/discussion-papers/", "base": "https://www.bundesbank.de"}),
-    _s("Banque de France", "Banque de France", "banque-france.fr", kind="scrape",
+    _s("Banque de France", "Banque de France", "banque-france.fr", kind="portal",
        category="central_bank", zone="EUR",
-       portal="https://www.banque-france.fr/en/publications-and-statistics/publications/working-papers",
-       scrape={"url": "https://www.banque-france.fr/en/publications-and-statistics/publications/working-papers",
-               "href_contains": "/working-paper", "base": "https://www.banque-france.fr"}),
+       portal="https://www.banque-france.fr/en/publications-and-research/our-main-publications/working-papers",
+       note="Ancienne page (404) remplacée par une liste chargée en JavaScript et protégée par Akamai (navigateur "
+            "automatisé refusé), sans flux RSS : lien seulement. Les discours du gouverneur arrivent par BIS Central "
+            "Bank Speeches, les documents de travail par les listes NEP."),
     # --- GBP / Bank of England ---
     _s("Bank of England", "Bank of England", "bankofengland.co.uk", kind="rss",
        category="central_bank", zone="GBP", feed="https://www.bankofengland.co.uk/rss/publications",
@@ -146,7 +159,7 @@ CATALOG = [
     # --- AUD / Reserve Bank of Australia (CDN 403s python-requests: curl_cffi fallback) ---
     _s("RBA Media Releases", "Reserve Bank of Australia", "rba.gov.au", kind="rss",
        category="central_bank", zone="AUD", feed="https://www.rba.gov.au/rss/rss-cb-media-releases.xml",
-       portal="https://www.rba.gov.au/media-releases/"),
+       portal="https://www.rba.gov.au/media-releases/", max_age=45),
     _s("RBA Speeches", "Reserve Bank of Australia", "rba.gov.au", kind="rss",
        category="central_bank", zone="AUD", feed="https://www.rba.gov.au/rss/rss-cb-speeches.xml",
        portal="https://www.rba.gov.au/speeches/"),
@@ -155,10 +168,10 @@ CATALOG = [
        portal="https://www.rba.gov.au/publications/bulletin/"),
     _s("RBA Research Discussion Papers", "Reserve Bank of Australia", "rba.gov.au", kind="rss",
        category="central_bank", zone="AUD", feed="https://www.rba.gov.au/rss/rss-cb-rdp.xml",
-       portal="https://www.rba.gov.au/publications/rdp/"),
+       portal="https://www.rba.gov.au/publications/rdp/", max_age=90),
     _s("RBA Statement on Monetary Policy", "Reserve Bank of Australia", "rba.gov.au", kind="rss",
        category="central_bank", zone="AUD", feed="https://www.rba.gov.au/rss/rss-cb-smp.xml",
-       portal="https://www.rba.gov.au/publications/smp/"),
+       portal="https://www.rba.gov.au/publications/smp/", max_age=100),
     # --- NZD / Reserve Bank of New Zealand ---
     _s("RBNZ News", "Reserve Bank of New Zealand", "rbnz.govt.nz", kind="rss",
        category="central_bank", zone="NZD", feed="https://www.rbnz.govt.nz/feeds/news",
@@ -176,9 +189,10 @@ CATALOG = [
        portal="https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx"),
 
     # ============================ MULTILATERAL ============================
-    _s("BIS Hub", "Bank for International Settlements", "bis.org", kind="rss",
+    _s("BIS Hub", "Bank for International Settlements", "bis.org", kind="retired",
        category="multilateral", zone="GLB", feed="https://www.bis.org/doclist/reshub_papers.rss",
-       portal="https://www.bis.org/innovation_hub/index.htm"),
+       portal="https://www.bis.org/innovation_hub/index.htm",
+       note="Flux figé depuis le 2026-08-03 ; la BRI reste couverte par BIS WP, BIS FSI, BIS Press et BIS Central Bank Speeches."),
     _s("BIS WP", "Bank for International Settlements", "bis.org", kind="rss",
        category="multilateral", zone="GLB", feed="https://www.bis.org/doclist/wppubls.rss",
        portal="https://www.bis.org/wpapers/index.htm"),
@@ -224,8 +238,11 @@ CATALOG = [
     _s("J.P. Morgan", "J.P. Morgan", "jpmorgan.com", kind="article_scrape", category="commercial_bank", zone="USD",
        portal="https://www.jpmorgan.com/insights",
        scrape={"url": "https://www.jpmorgan.com/insights", "base": "https://www.jpmorgan.com",
-               "link_re": r"/insights/(markets-and-economy|global-research|business|cybersecurity|payments)/.+/.+",
-               "date_mode": "parent", "require_date": True, "min_title": 22}),
+               "sitemap": "https://www.jpmorgan.com/US/en/sitemap.xml",
+               "link_re": r"/insights/(global-research|markets-and-economy|outlook)/[a-z0-9-]+/[a-z0-9-]+$",
+               "max_new": 12, "min_title": 12},
+       note="La page /insights ne montre presque plus d'articles datés : lecture par le sitemap officiel "
+            "(date = lastmod, jamais antérieure à la publication)."),
     _s("HSBC", "HSBC", "hsbc.com", kind="article_scrape", category="commercial_bank", zone="GLB",
        portal="https://www.gbm.hsbc.com/en-gb/insights",
        scrape={"url": "https://www.gbm.hsbc.com/en-gb/insights", "base": "https://www.gbm.hsbc.com",
@@ -299,11 +316,9 @@ CATALOG = [
 
     # ============================ FUNDS & ASSET MANAGERS ============================
     # Server-rendered insight listings -> article-scraped.
-    _s("Man Institute", "Man Group", "man.com", kind="article_scrape", category="fund", zone="GLB",
+    _s("Man Institute", "Man Group", "man.com", kind="portal", category="fund", zone="GLB",
        portal="https://www.man.com/insights",
-       scrape={"url": "https://www.man.com/insights", "base": "https://www.man.com",
-               "link_re": r"man\.com/insights/[a-z0-9]", "date_mode": "parent",
-               "require_date": True, "min_title": 18}),
+       note="Liste chargée en JavaScript ; ni flux RSS ni date fiable dans les pages ou le sitemap : lien seulement."),
     _s("Robeco", "Robeco", "robeco.com", kind="article_scrape", category="fund", zone="GLB",
        portal="https://www.robeco.com/en-int/insights",
        scrape={"url": "https://www.robeco.com/en-int/insights", "base": "https://www.robeco.com",
@@ -319,11 +334,10 @@ CATALOG = [
        portal="https://www.blackrock.com/corporate/insights/blackrock-investment-institute"),
     _s("PIMCO", "PIMCO", "pimco.com", kind="portal", category="fund", zone="GLB",
        portal="https://www.pimco.com/en-us/insights"),
-    _s("Schroders", "Schroders", "schroders.com", kind="article_scrape", category="fund", zone="GLB",
+    _s("Schroders", "Schroders", "schroders.com", kind="portal", category="fund", zone="GLB",
        portal="https://www.schroders.com/en/global/individual/insights/",
-       scrape={"url": "https://www.schroders.com/en/global/individual/insights/", "base": "https://www.schroders.com",
-               "link_re": r"/insights/[a-z][a-z0-9-]{12,}", "date_mode": "parent",
-               "render": True, "wait": 5, "require_date": True, "min_title": 16}),
+       note="Site protégé par un pare-feu anti-robot (pages rejetées, sitemap avec des lastmod réécrits en masse) : "
+            "lien seulement."),
     _s("Invesco", "Invesco", "invesco.com", kind="portal", category="fund", zone="GLB",
        portal="https://www.invesco.com/corporate/en/insights.html"),
     _s("Vanguard", "Vanguard", "vanguard.com", kind="portal", category="fund", zone="USD",
@@ -356,12 +370,17 @@ CATALOG = [
        feed="https://nep.repec.org/rss/nep-mon.rss.xml", portal="https://nep.repec.org/"),
     _s("Central Banking (NEP)", "RePEc / NEP", "repec.org", kind="rss", category="academic", zone="GLB",
        feed="https://nep.repec.org/rss/nep-cba.rss.xml", portal="https://nep.repec.org/"),
-    _s("Banking (NEP)", "RePEc / NEP", "repec.org", kind="rss", category="academic", zone="GLB",
-       feed="https://nep.repec.org/rss/nep-ban.rss.xml", portal="https://nep.repec.org/"),
+    _s("Banking (NEP)", "RePEc / NEP", "repec.org", kind="retired", category="academic", zone="GLB",
+       feed="https://nep.repec.org/rss/nep-ban.rss.xml", portal="https://nep.repec.org/",
+       note="Liste NEP-BAN figée depuis le 2025-11-30 ; couvert par Central Banking (NEP) et Monetary (NEP)."),
     _s("PIIE", "Peterson Institute for International Economics", "piie.com", kind="rss", category="academic", zone="USD",
        feed="https://www.piie.com/rss/update.xml", portal="https://www.piie.com/research"),
-    _s("Bruegel", "Bruegel", "bruegel.org", kind="rss", category="academic", zone="EUR",
-       feed="https://www.bruegel.org/rss.xml", portal="https://www.bruegel.org/"),
+    _s("Bruegel", "Bruegel", "bruegel.org", kind="article_scrape", category="academic", zone="EUR",
+       portal="https://www.bruegel.org/publications",
+       scrape={"url": "https://www.bruegel.org/publications", "base": "https://www.bruegel.org",
+               "link_re": r"^/(analysis|policy-brief|working-paper|first-glance|comment|book|report|opinion)/[a-z0-9-]{8,}",
+               "date_mode": "parent", "require_date": True, "min_title": 18},
+       note="Le flux rss.xml est figé depuis le 2026-08-19 : la liste des publications est lue à la place."),
     _s("CEPR VoxEU", "Centre for Economic Policy Research", "cepr.org", kind="rss", category="academic", zone="GLB",
        feed="https://cepr.org/rss/vox-content", portal="https://cepr.org/voxeu"),
     _s("Elsevier/SSRN", "Elsevier / SSRN", "ssrn.com", kind="portal", category="academic", zone="GLB",
@@ -387,10 +406,12 @@ CATALOG = [
        feed="https://www.cnbc.com/id/19832390/device/rss/rss.html",
        portal="https://www.cnbc.com/asia-news/"),
     _s("WSJ Markets", "Wall Street Journal", "wsj.com", kind="rss", category="macro_news", zone="USD",
-       feed="https://feeds.a.dj.com/rss/RSSMarketsMain.xml",
+       feed="https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
+       note="Ancien flux feeds.a.dj.com figé depuis janvier 2025 ; nouvelle adresse officielle Dow Jones.",
        portal="https://www.wsj.com/news/markets"),
     _s("WSJ World", "Wall Street Journal", "wsj.com", kind="rss", category="macro_news", zone="GLB",
-       feed="https://feeds.a.dj.com/rss/RSSWorldNews.xml",
+       feed="https://feeds.content.dowjones.io/public/rss/RSSWorldNews",
+       note="Ancien flux feeds.a.dj.com figé depuis janvier 2025 ; nouvelle adresse officielle Dow Jones.",
        portal="https://www.wsj.com/news/world"),
     _s("Financial Times", "Financial Times", "ft.com", kind="rss", category="macro_news", zone="GLB",
        feed="https://www.ft.com/?format=rss",
@@ -422,17 +443,20 @@ CATALOG = [
     _s("Investing Economic Indicators", "Investing.com", "investing.com", kind="rss", category="macro_news", zone="GLB",
        feed="https://www.investing.com/rss/news_95.rss",
        portal="https://www.investing.com/news/economic-indicators"),
-    _s("Investing Central Banks", "Investing.com", "investing.com", kind="rss", category="macro_news", zone="GLB",
+    _s("Investing Central Banks", "Investing.com", "investing.com", kind="retired", category="macro_news", zone="GLB",
        feed="https://www.investing.com/rss/central_banks.rss",
+       note="Flux Investing figé (dernier article 2016-10-24) ; couvert par Investing Forex, Investing Macro & Economy, Investing Economic Indicators et les flux officiels des banques centrales.",
        portal="https://www.investing.com/central-banks/"),
     _s("Investing Forex", "Investing.com", "investing.com", kind="rss", category="macro_news", zone="GLB",
        feed="https://www.investing.com/rss/news_1.rss",
        portal="https://www.investing.com/news/forex-news"),
-    _s("Investing FX Fundamental", "Investing.com", "investing.com", kind="rss", category="macro_news", zone="GLB",
+    _s("Investing FX Fundamental", "Investing.com", "investing.com", kind="retired", category="macro_news", zone="GLB",
        feed="https://www.investing.com/rss/forex_Fundamental.rss",
+       note="Flux Investing figé depuis le 2026-08-03 ; couvert par Investing Forex, Investing Macro & Economy, Investing Economic Indicators et les flux officiels des banques centrales.",
        portal="https://www.investing.com/analysis/forex"),
-    _s("Investing Govt Bonds", "Investing.com", "investing.com", kind="rss", category="macro_news", zone="GLB",
+    _s("Investing Govt Bonds", "Investing.com", "investing.com", kind="retired", category="macro_news", zone="GLB",
        feed="https://www.investing.com/rss/bonds_Government.rss",
+       note="Flux Investing figé depuis le 2026-08-03 ; couvert par Investing Forex, Investing Macro & Economy, Investing Economic Indicators et les flux officiels des banques centrales.",
        portal="https://www.investing.com/rates-bonds/"),
     _s("FXStreet Macro", "FXStreet", "fxstreet.com", kind="rss", category="macro_news", zone="GLB",
        feed="https://www.fxstreet.com/rss/news",
@@ -464,7 +488,8 @@ CATALOG = [
     _s("CNBC Top News", "CNBC", "cnbc.com", kind="rss", category="macro_news", zone="USD",
        feed="https://www.cnbc.com/id/10000664/device/rss/rss.html", portal="https://www.cnbc.com/"),
     _s("Calculated Risk", "Calculated Risk", "calculatedriskblog.com", kind="rss", category="macro_news", zone="USD",
-       feed="https://www.calculatedriskblog.com/feeds/posts/default",
+       feed="https://calculatedrisk.substack.com/feed",
+       note="Le blog Blogger s'est arrêté le 2026-01-12 (« This is the End and a New Beginning ») ; suite sur Substack.",
        portal="https://www.calculatedriskblog.com/"),
 ]
 

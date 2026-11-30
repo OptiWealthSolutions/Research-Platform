@@ -378,13 +378,29 @@ def _save_http_cache(cache: dict):
         pass
 
 
-def _fetch_rss_worker(item, cache):
+CONDITIONAL_GET_FRESH_DAYS = 3
+
+
+def _fresh_sources(db, days: float = CONDITIONAL_GET_FRESH_DAYS) -> set:
+    """Sources with an item stored in the last `days` days. Only those send
+    If-None-Match / If-Modified-Since: a 304 then means "nothing new and we
+    already have the rest". A source with nothing recent in the database
+    always gets the full feed, so a stale HTTP cache (database restored,
+    rows deleted, insert failure) can no longer hide a live feed forever, as
+    happened to the Fed, RBA, BLS and BEA feeds in November 2026."""
+    from sqlalchemy import func
+    cut = utcnow() - timedelta(days=days)
+    return {s for (s,) in db.query(Paper.source).filter(Paper.created_at >= cut).group_by(Paper.source).all()}
+
+
+def _fetch_rss_worker(item, cache, fresh=None):
     source_name, url = item
     hdrs = dict(get_headers())
     meta = cache.get(url, {})
-    if meta.get("etag"):
+    conditional = fresh is None or source_name in fresh
+    if conditional and meta.get("etag"):
         hdrs["If-None-Match"] = meta["etag"]
-    if meta.get("last_modified"):
+    if conditional and meta.get("last_modified"):
         hdrs["If-Modified-Since"] = meta["last_modified"]
     last_err = None
     for attempt in range(HTTP_MAX_RETRIES + 1):
@@ -461,9 +477,11 @@ def _insert_parsed_feed(db, source_name, feed, seen, seen_sigs):
 def ingest_rss_parallel(db, sources_dict, seen, seen_sigs, max_workers=12):
     cache = _load_http_cache()
     items = list(sources_dict.items())
-    print(f"[*] Fetching {len(items)} RSS feeds in parallel (workers={max_workers})...")
+    fresh = _fresh_sources(db)
+    print(f"[*] Fetching {len(items)} RSS feeds in parallel (workers={max_workers}; "
+          f"{sum(1 for n, _ in items if n not in fresh)} without conditional GET)...")
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        results = list(pool.map(lambda it: _fetch_rss_worker(it, cache), items))
+        results = list(pool.map(lambda it: _fetch_rss_worker(it, cache, fresh), items))
 
     total_added = 0
     for source_name, url, status, feed, new_meta in results:
@@ -550,6 +568,7 @@ def scrape_html(db, url, source_name, seen, seen_sigs, *, href_contains, base, m
         time.sleep(SCRAPE_REQUEST_DELAY)
 
     added = 0
+    matched = 0
     seen_local = set()
     for a in soup.find_all("a", href=True):
         href = a["href"]
@@ -559,11 +578,12 @@ def scrape_html(db, url, source_name, seen, seen_sigs, *, href_contains, base, m
         if href in seen_local:
             continue
         seen_local.add(href)
+        matched += 1
         if add_paper(db, seen, seen_sigs, title=text, source=source_name,
                      source_url=urljoin(base, href)):
             added += 1
     db.commit()
-    if added > 0:
+    if matched > 0:                    # 0 new = everything already stored, not an error
         _record_success(source_name)
     else:
         _record_error(source_name, "page accessible mais aucun lien correspondant")
@@ -571,13 +591,36 @@ def scrape_html(db, url, source_name, seen, seen_sigs, *, href_contains, base, m
     return added
 
 
+_SITEMAP_SKIP_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".sitemap_skip.json")
+
+
+def _load_sitemap_skip() -> dict:
+    try:
+        with open(_SITEMAP_SKIP_PATH) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_sitemap_skip(d: dict):
+    try:
+        with open(_SITEMAP_SKIP_PATH, "w") as f:
+            json.dump(d, f)
+    except Exception:
+        pass
+
+
 def scrape_articles(db, cfg, seen, seen_sigs):
     """Scrape a commercial-bank / fund insight listing into papers (title +
     publication date + origin link). Configs come from the catalog."""
     name = cfg["name"]
     print(f"[*] {name} (articles)...")
+    skip = _load_sitemap_skip()
+    known = {u for (u,) in db.query(Paper.source_url).filter(Paper.source == name).all() if u}
+    known |= set(skip.get(name, []))
+    rejected: list = []
     try:
-        rows = scrapers.scrape_site(cfg)
+        rows = scrapers.scrape_site(cfg, known=frozenset(known), rejected=rejected)
     except requests.exceptions.Timeout:
         _record_error(name, "timeout lors du scraping")
         print("    [!] scrape error: timeout")
@@ -590,13 +633,16 @@ def scrape_articles(db, cfg, seen, seen_sigs):
         _record_error(name, f"{type(e).__name__}: {str(e)[:80]}")
         print(f"    [!] scrape error: {e}")
         return 0
+    if rejected:                       # sitemap pages too old / undated: not fetched again
+        skip[name] = (skip.get(name, []) + rejected)[-5000:]
+        _save_sitemap_skip(skip)
     added = 0
     for r in rows:
         if add_paper(db, seen, seen_sigs, title=r["title"], source=name,
                      published_date=r["date"], source_url=r["url"]):
             added += 1
     db.commit()
-    if added > 0:
+    if rows or (cfg.get("sitemap") and known):   # 0 new = everything already stored, not an error
         _record_success(name)
     else:
         _record_error(name, "page accessible mais aucun article extrait")
@@ -679,7 +725,7 @@ SCRAPE_SOURCES = catalog.scrape_sources()
 _LOCK_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".ingest.lock")
 
 
-def run(do_analyze=True, days=30):
+def run(do_analyze=True, days=30, only=None):
     """One ingestion pass. A file lock makes concurrent passes (scheduler,
     SYNC button, MCP trigger) a no-op instead of two writers racing on SQLite."""
     lock = open(_LOCK_PATH, "w")
@@ -690,7 +736,7 @@ def run(do_analyze=True, days=30):
         lock.close()
         return {"status": "skipped_locked"}
     try:
-        return _run(do_analyze=do_analyze, days=days)
+        return _run(do_analyze=do_analyze, days=days, only=only)
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
         lock.close()
@@ -706,7 +752,7 @@ def is_running() -> bool:
         return True
 
 
-def _run(do_analyze=True, days=30):
+def _run(do_analyze=True, days=30, only=None):
     Base.metadata.create_all(bind=engine)
     run_migrations()
     db = SessionLocal()
@@ -715,13 +761,19 @@ def _run(do_analyze=True, days=30):
     seen_sigs = [_sig(t) for (t,) in db.query(Paper.title).all()]
     total = 0
     try:
-        total += ingest_scopus(db, seen, seen_sigs)
-        total += ingest_rss_parallel(db, catalog.rss_sources(), seen, seen_sigs)
+        keep = (lambda n: n in only) if only else (lambda n: True)
+        if not only:
+            total += ingest_scopus(db, seen, seen_sigs)
+        rss = {n: u for n, u in catalog.rss_sources().items() if keep(n)}
+        if rss:
+            total += ingest_rss_parallel(db, rss, seen, seen_sigs)
         for cfg in SCRAPE_SOURCES:
-            total += scrape_html(db, cfg["url"], cfg["source_name"], seen, seen_sigs,
-                                 href_contains=cfg["href_contains"], base=cfg["base"])
+            if keep(cfg["source_name"]):
+                total += scrape_html(db, cfg["url"], cfg["source_name"], seen, seen_sigs,
+                                     href_contains=cfg["href_contains"], base=cfg["base"])
         for cfg in catalog.article_scrape_sources():
-            total += scrape_articles(db, cfg, seen, seen_sigs)
+            if keep(cfg["name"]):
+                total += scrape_articles(db, cfg, seen, seen_sigs)
         print(f"\n[=] ingestion complete: {total} new papers\n")
         n = 0
         if do_analyze:
@@ -736,7 +788,7 @@ def _run(do_analyze=True, days=30):
         except Exception as e:                       # never fail the ingest pass
             db.rollback()
             print(f"[!] macro facts failed: {type(e).__name__}: {e}")
-        _write_status(total, n)
+        _write_status(total, n, only=only)
         return {"status": "done", "new": total, "analyzed": n, "macro_facts": mf.get("facts", 0)}
     finally:
         db.close()
@@ -745,11 +797,21 @@ def _run(do_analyze=True, days=30):
 _STATUS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".ingest_status.json")
 
 
-def _write_status(new, analyzed):
+def _write_status(new, analyzed, only=None):
+    """A partial pass (--only) keeps the other sources' errors and the last
+    full pass's counters."""
+    errors = dict(SOURCE_LAST_ERROR)
+    doc = {"finished_at": utcnow().isoformat() + "Z", "new": new, "analyzed": analyzed}
+    if only:
+        prev = last_status()
+        errors = {k: v for k, v in (prev.get("errors") or {}).items() if k not in only}
+        errors.update({k: v for k, v in SOURCE_LAST_ERROR.items() if k in only})
+        doc = {k: prev.get(k) for k in ("finished_at", "new", "analyzed")}
+        doc["partial_pass"] = {"at": utcnow().isoformat() + "Z", "sources": sorted(only), "new": new}
+    doc["errors"] = errors
     try:
         with open(_STATUS_PATH, "w") as f:
-            json.dump({"finished_at": utcnow().isoformat() + "Z", "new": new, "analyzed": analyzed,
-                       "errors": dict(SOURCE_LAST_ERROR)}, f)
+            json.dump(doc, f)
     except Exception:
         pass
 
@@ -766,7 +828,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-analyze", action="store_true", help="skip EmbeddingProp analysis")
     ap.add_argument("--days", type=int, default=30, help="analysis lookback window")
+    ap.add_argument("--only", default=None,
+                    help='comma-separated source names (catalog), e.g. "Fed Press,BLS Latest": test those only')
     args = ap.parse_args()
-    print(f"[{utcnow()}Z] SYNC START")
-    run(do_analyze=not args.no_analyze, days=args.days)
+    only = {n.strip() for n in args.only.split(",") if n.strip()} if args.only else None
+    if only:
+        unknown = only - set(catalog.META)
+        if unknown:
+            ap.error(f"unknown sources: {sorted(unknown)}")
+    print(f"[{utcnow()}Z] SYNC START" + (f" (only {sorted(only)})" if only else ""))
+    run(do_analyze=not args.no_analyze, days=args.days, only=only)
     print(f"[{utcnow()}Z] SYNC DONE")

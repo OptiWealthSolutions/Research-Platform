@@ -1,0 +1,177 @@
+"""Tests of source health (backend/sourcehealth.py), the sitemap scraper
+(backend/scrapers.py) and the conditional-GET rule of scripts/ingest.py.
+
+Run:  /opt/anaconda3/bin/python3 -m pytest tests -q
+No network: HTTP calls are replaced by fakes.
+"""
+import os
+import sys
+from datetime import datetime, timedelta
+
+import pytest
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+os.environ.setdefault("RP_DB_PATH", ":memory:")
+
+from backend import scrapers, sourcehealth, sources  # noqa: E402
+from backend.timeutil import utcnow  # noqa: E402
+
+NOW = datetime(2026, 11, 30, 12, 0)
+
+
+def src(**kw):
+    d = {"name": "X", "kind": "rss", "category": "central_bank", "zone": "USD", "feed": "https://x/feed",
+         "max_age": None, "scrape": None}
+    d.update(kw)
+    return d
+
+
+class TestStatus:
+    def test_default_cadence(self):
+        assert sourcehealth.status_of(src(), NOW - timedelta(days=3), NOW) == ("healthy", 3)
+        assert sourcehealth.status_of(src(), NOW - timedelta(days=12), NOW) == ("warning", 12)
+        assert sourcehealth.status_of(src(), NOW - timedelta(days=31), NOW) == ("error", 31)
+        assert sourcehealth.status_of(src(), None, NOW) == ("error", None)
+
+    def test_quarterly_source_not_an_error_after_a_month(self):
+        s = src(max_age=100)
+        assert sourcehealth.status_of(s, NOW - timedelta(days=20), NOW)[0] == "healthy"
+        assert sourcehealth.status_of(s, NOW - timedelta(days=60), NOW)[0] == "warning"
+        assert sourcehealth.status_of(s, NOW - timedelta(days=101), NOW)[0] == "error"
+
+    def test_portal_and_retired_never_errors(self):
+        assert sourcehealth.status_of(src(kind="portal"), None, NOW)[0] == "portal"
+        assert sourcehealth.status_of(src(kind="retired"), None, NOW)[0] == "retired"
+
+
+class TestFix:
+    def test_fix_only_for_problems(self):
+        assert sourcehealth.fix_hint(src(), "healthy", None) is None
+        assert sourcehealth.fix_hint(src(), "portal", None) is None
+
+    def test_rss_fix_names_module_config_and_command(self):
+        f = sourcehealth.fix_hint(src(name="Fed Press"), "error", "HTTP 403")
+        assert "scripts/ingest.py" in f and "backend/sources.py" in f and '--only "Fed Press"' in f
+        assert "netguard" in f                       # 403: anti-bot hint
+
+    def test_scraper_fix(self):
+        f = sourcehealth.fix_hint(src(kind="article_scrape", scrape={"sitemap": "https://x/sitemap.xml"}),
+                                  "error", "page accessible mais aucun article extrait")
+        assert "backend/scrapers.py" in f and "sitemap" in f
+
+    def test_every_catalog_entry_well_formed(self):
+        kinds = {"rss", "scrape", "article_scrape", "portal", "retired"}
+        for s in sources.CATALOG:
+            assert s["kind"] in kinds, s["name"]
+            if s["kind"] == "rss":
+                assert s["feed"], s["name"]
+            if s["kind"] == "retired":
+                assert s.get("note"), f"{s['name']}: say why it was retired"
+
+    def test_retired_and_portal_not_ingested(self):
+        rss = sources.rss_sources()
+        for s in sources.CATALOG:
+            if s["kind"] in ("retired", "portal"):
+                assert s["name"] not in rss
+        assert "Investing Govt Bonds" not in rss and "BoE Bank Underground" in rss
+
+
+SITEMAP = """<?xml version="1.0"?><urlset>
+<url><loc>https://bank.example/insights/global-research/fx/dollar-outlook</loc><lastmod>2026-11-24</lastmod></url>
+<url><loc>https://bank.example/insights/global-research/rates/old-piece</loc><lastmod>2025-01-02</lastmod></url>
+<url><loc>https://bank.example/insights/global-research/fx/known-piece</loc><lastmod>2026-11-20</lastmod></url>
+<url><loc>https://bank.example/careers/jobs</loc><lastmod>2026-11-29</lastmod></url>
+<url><loc>https://bank.example/insights/global-research/eco/no-date</loc></url>
+</urlset>"""
+
+PAGES = {
+    "https://bank.example/insights/global-research/fx/dollar-outlook":
+        '<html><head><meta property="og:title" content="Dollar outlook: strength ahead | Bank"></head></html>',
+    "https://bank.example/insights/global-research/eco/no-date":
+        '<html><head><title>Consumer spending trends</title>'
+        '<meta property="article:published_time" content="2026-11-27T08:00:00Z"></head></html>',
+}
+
+
+class _Resp:
+    def __init__(self, text, code=200):
+        self.text, self.status_code, self.content = text, code, text.encode()
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(self.status_code)
+
+
+class TestSitemap:
+    @pytest.fixture(autouse=True)
+    def fake_http(self, monkeypatch):
+        calls = []
+
+        def get(url, timeout):
+            calls.append(url)
+            if url.endswith("sitemap.xml"):
+                return _Resp(SITEMAP)
+            return _Resp(PAGES.get(url, "<html></html>"))
+        monkeypatch.setattr(scrapers, "_get", get)
+        self.calls = calls
+
+    def cfg(self, **kw):
+        c = {"url": "", "base": "https://bank.example", "sitemap": "https://bank.example/sitemap.xml",
+             "link_re": r"/insights/global-research/[a-z]+/[a-z0-9-]+$", "max_new": 10, "max_age_days": 120}
+        c.update(kw)
+        return c
+
+    def test_new_recent_pages_with_title_and_date(self):
+        rej = []
+        rows = scrapers.scrape_site(self.cfg(), known=frozenset(
+            {"https://bank.example/insights/global-research/fx/known-piece"}), rejected=rej)
+        by_url = {r["url"].rsplit("/", 1)[1]: r for r in rows}
+        assert set(by_url) == {"dollar-outlook", "no-date"}
+        assert by_url["dollar-outlook"]["title"] == "Dollar outlook: strength ahead"
+        assert by_url["dollar-outlook"]["date"] == datetime(2026, 11, 24)        # lastmod, no page date
+        assert by_url["no-date"]["date"] == datetime(2026, 11, 27, 8, 0)          # page date wins
+        assert "https://bank.example/insights/global-research/rates/old-piece" in rej
+        assert not any("known-piece" in c or "careers" in c for c in self.calls)  # not fetched
+
+    def test_page_date_title(self):
+        t, d = scrapers.page_title_date('<title>Warsh opens new chapter | Man Group</title>'
+                                        '<script>{"datePublished": "2026-10-29T12:00:00Z"}</script>')
+        assert t == "Warsh opens new chapter" and d == datetime(2026, 10, 29, 12, 0)
+
+
+class TestConditionalGet:
+    def test_only_fresh_sources_send_validators(self, monkeypatch):
+        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+        import ingest
+        sent = {}
+
+        class R:
+            status_code = 304
+            headers = {}
+
+        def fake_get(url, headers, timeout):
+            sent[url] = dict(headers)
+            return R()
+        monkeypatch.setattr(ingest.requests, "get", fake_get)
+        cache = {"https://a/feed": {"etag": "E1"}, "https://b/feed": {"etag": "E2"}}
+        ingest._fetch_rss_worker(("A", "https://a/feed"), cache, fresh={"A"})
+        ingest._fetch_rss_worker(("B", "https://b/feed"), cache, fresh={"A"})
+        assert sent["https://a/feed"].get("If-None-Match") == "E1"
+        assert "If-None-Match" not in sent["https://b/feed"]       # nothing recent stored: full feed
+
+    def test_fresh_sources_from_db(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.pool import StaticPool
+        from backend.models import Base, Paper
+        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+        import ingest
+        eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        Base.metadata.create_all(bind=eng)
+        db = sessionmaker(bind=eng)()
+        now = utcnow()
+        db.add(Paper(id="1", title="a", source="Fed Press", clean_title_hash="1", created_at=now - timedelta(hours=5)))
+        db.add(Paper(id="2", title="b", source="RBA Media Releases", clean_title_hash="2",
+                     created_at=now - timedelta(days=20)))
+        db.commit()
+        assert ingest._fresh_sources(db) == {"Fed Press"}

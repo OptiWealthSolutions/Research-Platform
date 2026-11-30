@@ -215,11 +215,27 @@ Counts and top papers of a UTC window by zone and category (report collection).
 
 ### 9. `GET /mcp/platform_health`
 
-Per-source freshness, document count and last ingestion error.
+Per-source freshness, document count, last ingestion error and, for a source in trouble, where to
+fix it (`backend/sourcehealth.py`, same rows as `/api/health`).
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `detailed` | boolean |  |  |
+| `detailed` | boolean |  | per-source rows (default true) |
+
+Each row: `name`, `kind` (`rss` `scrape` `article_scrape` `portal` `retired`), `category`, `zone`,
+`last_published`, `days_since_last`, `max_age_days`, `status`, `total_docs`, `last_error`, `fix`,
+`note`, `feed`, `portal`.
+
+* `status`: `healthy` (newest item ≤ max(7, max_age/4) days), `warning` (≤ `max_age_days`),
+  `error` (older, or nothing stored). `max_age_days` is the source's cadence (30 by default; 60-100
+  for monthly / quarterly publications such as the RBA Statement on Monetary Policy). `portal`
+  (link-only desk) and `retired` (feed dead upstream, kept for the rows already stored; `note` says
+  why and what replaces it) are never errors and are not counted.
+* `fix` (error / warning only): where to look — module, configuration entry and the command that
+  tests the source alone, e.g. `/opt/anaconda3/bin/python3 scripts/ingest.py --only "Fed Press"
+  --no-analyze`. Horacle Orchestrator shows it as is in its freshness guard.
+* `counts`: `ingested_sources`, `error`, `warning`, `portal`, `retired`; `overall` = `error` when
+  more than a quarter of the ingested sources are in error, `degraded` with any error or warning.
 
 ### 10. `GET /mcp/get_stats`
 

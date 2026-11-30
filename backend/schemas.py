@@ -118,6 +118,8 @@ class SourceItem(BaseModel):
     last_published: Optional[str] = None       # ISO date du dernier article
     days_since_last: Optional[int] = None      # jours depuis le dernier article
     last_error: Optional[str] = None           # dernière erreur d'ingestion (timeout, 403, etc.)
+    fix: Optional[str] = None                  # où regarder (module, config, commande) si error / warning
+    note: Optional[str] = None                 # remplacement / retrait d'une source
     status: Optional[str] = None               # "healthy" | "warning" | "error"
 
 

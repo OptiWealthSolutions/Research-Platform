@@ -347,79 +347,17 @@ def get_sources(db: Session = Depends(get_db)):
 
 @app.get("/api/health", response_model=schemas.HealthResponse)
 def get_health(db: Session = Depends(get_db)):
-    """Indicateur de santé des sources RSS : indique pour chaque source la date
-    de son dernier article et son statut (healthy / warning / error)."""
-    now = utcnow()
-    counts = dict(
-        db.query(models.Paper.source, func.count(models.Paper.id))
-        .group_by(models.Paper.source).all()
-    )
-    last_dates = dict(
-        db.query(models.Paper.source, func.max(models.Paper.published_date))
-        .group_by(models.Paper.source).all()
-    )
-
-    # Récupérer les dernières erreurs d'ingestion par source
-    source_errors = ingest_mod.get_source_errors()
-
-    sources_health = []
-    degraded_count = 0
-    error_count = 0
-
-    for s in catalog.CATALOG:
-        name = s["name"]
-        kind = s.get("kind", "unknown")
-        zone = s.get("zone", "GLB")
-        total_docs = counts.get(name, 0)
-        last_pub = last_dates.get(name)
-        last_error = source_errors.get(name)
-
-        if kind == "portal":
-            # link-only desk (login-walled / JS): never ingested, not a failure
-            status = "portal"
-            days_since = None
-            last_iso = last_pub.isoformat() if last_pub is not None else None
-        elif last_pub is None:
-            status = "error"
-            days_since = None
-            last_iso = None
-            error_count += 1
-        else:
-            last_iso = last_pub.isoformat() if hasattr(last_pub, "isoformat") else str(last_pub)
-            days_since = (now - last_pub).days
-            if days_since <= 7:
-                status = "healthy"
-            elif days_since <= 30:
-                status = "warning"
-                degraded_count += 1
-            else:
-                status = "error"
-                error_count += 1
-
-        sources_health.append(
-            schemas.SourceHealth(
-                name=name,
-                kind=kind,
-                zone=zone,
-                last_published=last_iso,
-                days_since_last=days_since,
-                status=status,
-                total_docs=total_docs,
-                last_error=last_error,
-            )
-        )
-
-    # Tri : erreurs en premier, puis warnings, puis healthy par nom
-    status_order = {"error": 0, "warning": 1, "healthy": 2, "portal": 3}
-    sources_health.sort(key=lambda x: (status_order.get(x.status, 9), x.name))
-
-    if error_count > 0:
-        overall = "error"
-    elif degraded_count > 0:
-        overall = "degraded"
-    else:
-        overall = "healthy"
-
+    """Indicateur de santé des sources : date du dernier article, statut
+    (healthy / warning / error selon la cadence de la source, portal, retired)
+    et, en cas de problème, où regarder (`fix`). Voir backend/sourcehealth.py."""
+    from . import sourcehealth
+    rows = sourcehealth.rows(db, utcnow())
+    keep = ("name", "kind", "zone", "last_published", "days_since_last", "status", "total_docs",
+            "last_error", "fix", "note")
+    sources_health = [schemas.SourceHealth(**{k: r[k] for k in keep}) for r in rows]
+    n_err = sum(r["status"] == "error" for r in rows)
+    n_warn = sum(r["status"] == "warning" for r in rows)
+    overall = "error" if n_err else "degraded" if n_warn else "healthy"
     return schemas.HealthResponse(overall=overall, sources=sources_health)
 
 
