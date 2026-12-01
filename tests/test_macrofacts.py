@@ -281,7 +281,18 @@ class TestLLMValidation:
         out = mf.validate_llm_output({"facts": [good_fact(**bad), good_fact(kind="previous", value=2.6, quote="Prior 2.6%")]}, TEXT)
         assert [(f.kind, f.value) for f in out] == [("previous", 2.6)]
 
-    def test_extract_llm_with_fake_client(self):
+    def test_extract_llm_off_by_default(self, monkeypatch):
+        """lfm3 is off unless LOCAL_LLM_ENABLE=1 (backend/localllm.py): no call at all."""
+        monkeypatch.delenv("LOCAL_LLM_ENABLE", raising=False)
+
+        class Never:
+            def post(self, *a, **k):
+                raise AssertionError("the local LLM must not be called")
+        assert mf.extract_llm(paper("Tokyo data", TEXT), client=Never()) == []
+
+    def test_extract_llm_with_fake_client(self, monkeypatch):
+        monkeypatch.setenv("LOCAL_LLM_ENABLE", "1")
+
         class Resp:
             def raise_for_status(self):
                 pass

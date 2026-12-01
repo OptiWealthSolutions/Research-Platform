@@ -393,6 +393,9 @@ def ollama_settings() -> tuple[str, str]:
 def llm_available(client=None) -> tuple[bool, str]:
     """(ok, detail): Ollama answers and has the model."""
     import httpx
+    from . import localllm
+    if not localllm.enabled():
+        return False, localllm.REASON
     url, model = ollama_settings()
     try:
         c = client or httpx.Client(timeout=5.0)
@@ -431,6 +434,9 @@ def _json_closed(buf: str) -> bool:
 def call_llm(messages: list[dict], client, timeout: float = 120.0) -> str:
     """Stream the answer and stop as soon as the first JSON object closes:
     LFM-3 tends to comment after its JSON until the token limit."""
+    from . import localllm
+    if not localllm.enabled():
+        raise RuntimeError(localllm.REASON)
     url, model = ollama_settings()
     payload = {"model": model, "messages": messages, "stream": True, "think": False, "keep_alive": "30m",
                "options": {"temperature": 0.0, "num_ctx": 4096, "num_predict": 700,

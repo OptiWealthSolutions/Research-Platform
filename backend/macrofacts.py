@@ -1088,6 +1088,9 @@ def _ollama_settings() -> tuple[str, str]:
 def extract_llm(paper, *, client=None) -> list[Fact]:
     """Pass 2 for one paper. Network errors yield []."""
     import httpx
+    from . import localllm
+    if not localllm.enabled():
+        return []
     _, text = _paper_text(paper)
     url, model = _ollama_settings()
     payload = {"model": model, "messages": llm_prompt(text, _pub_date(paper)), "stream": False,
@@ -1228,6 +1231,8 @@ def extract_recent(db, days: int = 7, *, force: bool = False, use_llm: bool = Tr
     if not force:
         q = q.filter(or_(Paper.macro_facts_at.is_(None), Paper.macro_facts_at < Paper.analyzed_at))
     papers = q.order_by(Paper.published_date.desc()).all()
+    from . import localllm
+    use_llm = use_llm and localllm.enabled()      # lfm3 off by default (backend/localllm.py)
     cap = _llm_cap() if llm_cap is None else llm_cap
     ev_idx = _load_event_index()
     stats = {"papers": len(papers), "with_facts": 0, "facts": 0, "llm_calls": 0, "llm_facts": 0}

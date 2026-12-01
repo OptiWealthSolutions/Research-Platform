@@ -188,6 +188,10 @@ def main() -> None:
         )
 
         # Phase 2: Enrich top newest >= 62% docs via LFM-3 (10 news + 5 papers by default)
+        from backend import localllm
+        if args.lfm3_top > 0 and not localllm.enabled():
+            print(f"[-] phase 2 skipped: {localllm.REASON}")
+            args.lfm3_top = 0
         if args.lfm3_top > 0:
             now = utcnow()
             cut_48h = now - timedelta(hours=48)

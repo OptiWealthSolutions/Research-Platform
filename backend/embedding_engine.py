@@ -284,6 +284,8 @@ class EmbeddingPropService:
                     self._mtimes["papers"] = self._meta_mtime(self.papers_dir)
 
         effective_use_llm = self.settings.use_llm_by_default if use_llm is None else use_llm
+        from . import localllm
+        effective_use_llm = bool(effective_use_llm) and localllm.enabled()   # lfm3 off by default
         news_results = (
             {
                 r.doc_id: r
