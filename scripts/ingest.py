@@ -7,6 +7,7 @@ Run:  /opt/anaconda3/bin/python3 scripts/ingest.py [--no-analyze] [--days N]
 import sys
 import os
 import re
+import html
 import json
 import time
 import random
@@ -158,6 +159,7 @@ COUNTRY_KEYWORDS = {
     "Australia": ["australia", "australian", "reserve bank of australia", " rba", "aussie"],
     "New Zealand": ["new zealand", "rbnz", "reserve bank of new zealand", "kiwi", "wellington"],
     "Sweden": ["sweden", "swedish", "riksbank", "krona"],
+    "Norway": ["norway", "norwegian", "norges bank", "krone"],
     "India": ["india", "indian", "rbi", "rupee", "mumbai"],
     "Global": ["global", "international", "world", "emerging markets", "cross-border"],
 }
@@ -334,7 +336,8 @@ def add_paper(db, seen, seen_sigs, *, title, source, abstract="", authors=None,
               image_url=None):
     """Dedup (exact hash + DOI + fuzzy title) then insert with tags + FX pairs.
     Returns True if a new row was added."""
-    title = (title or "Untitled").strip()
+    # Atom titles may carry markup (Statistics Canada: <span class="refper">)
+    title = html.unescape(re.sub(r"<[^>]+>", "", title or "")).strip() or "Untitled"
     clean_hash = title_hash(title, source)
     if not clean_hash or clean_hash in seen:
         return False
@@ -410,6 +413,14 @@ def _fresh_sources(db, days: float = CONDITIONAL_GET_FRESH_DAYS) -> set:
     return {s for (s,) in db.query(Paper.source).filter(Paper.created_at >= cut).group_by(Paper.source).all()}
 
 
+def _impersonated(url, hdrs):
+    """curl_cffi (Chrome fingerprint) GET, or None when it fails too."""
+    try:
+        return netguard.impersonated_get(url, headers=hdrs, timeout=22)
+    except Exception:
+        return None
+
+
 def _fetch_rss_worker(item, cache, fresh=None):
     source_name, url = item
     hdrs = dict(get_headers())
@@ -425,10 +436,18 @@ def _fetch_rss_worker(item, cache, fresh=None):
     last_err = None
     for attempt in range(HTTP_MAX_RETRIES + 1):
         try:
-            resp = requests.get(url, headers=hdrs, timeout=22)
-            if resp.status_code in (403, 429):
-                # CDN fingerprinting of python-requests (RBA, BLS…): retry as Chrome
-                alt = netguard.impersonated_get(url, headers=hdrs, timeout=22)
+            try:
+                resp = requests.get(url, headers=hdrs, timeout=22)
+            except (requests.exceptions.SSLError, requests.exceptions.ConnectionError) as e:
+                # TLS handshakes some servers drop for python-requests (ING THINK,
+                # Bundesbank: SSLError / connection reset): retry once as Chrome
+                resp = _impersonated(url, hdrs)
+                if resp is None:
+                    raise e
+            if resp.status_code in (403, 429) or resp.status_code >= 500:
+                # CDN fingerprinting of python-requests (RBA, BLS, DNB…) or a
+                # front end answering 503 to it (SNB): retry as Chrome
+                alt = _impersonated(url, hdrs)
                 if alt is not None and alt.status_code in (200, 304):
                     resp = alt
             if resp.status_code == 304:
@@ -807,8 +826,16 @@ def _run(do_analyze=True, days=30, only=None):
         n = 0
         if do_analyze:
             print(f"[*] running EmbeddingProp analysis on papers <= {days} days old...")
-            n = analysis.analyze_recent(db, days=days)
-            print(f"[=] analyzed {n} papers")
+            try:
+                n = analysis.analyze_recent(db, days=days)
+                print(f"[=] analyzed {n} papers")
+            except Exception as e:
+                # The embedder (Ollama, 127.0.0.1:11434) is a separate service: when
+                # it is down the papers are stored all the same and analysed by the
+                # next pass; it must not abort the pass (status file, macro facts).
+                db.rollback()
+                print(f"[!] analysis skipped: embedder unreachable ({type(e).__name__}: {str(e)[:80]}); "
+                      f"is Ollama running? curl -s http://127.0.0.1:11434/api/tags")
         mf = {}
         try:
             from backend import macrofacts

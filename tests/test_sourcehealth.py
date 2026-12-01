@@ -186,3 +186,74 @@ class TestConditionalGet:
                      created_at=now - timedelta(days=20)))
         db.commit()
         assert ingest._fresh_sources(db) == {"Fed Press"}
+
+
+FEED = (b'<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>'
+        b'<item><title>Policy rate kept unchanged</title><link>https://x/1</link>'
+        b'<pubDate>Mon, 30 Nov 2026 09:00:00 GMT</pubDate></item></channel></rss>')
+
+
+class TestChromeFallback:
+    """requests fails (TLS reset, 503 front end) -> one curl_cffi retry as Chrome."""
+
+    def _ingest(self, monkeypatch):
+        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+        import ingest
+        monkeypatch.setattr(ingest, "HTTP_MAX_RETRIES", 0)
+        return ingest
+
+    class Ok:
+        status_code = 200
+        headers = {}
+        content = FEED
+
+        def raise_for_status(self):
+            pass
+
+    def test_ssl_error_retried_as_chrome(self, monkeypatch):
+        ingest = self._ingest(monkeypatch)
+
+        def boom(url, headers, timeout):
+            raise ingest.requests.exceptions.SSLError("EOF occurred in violation of protocol")
+        monkeypatch.setattr(ingest.requests, "get", boom)
+        monkeypatch.setattr(ingest.netguard, "impersonated_get", lambda url, headers, timeout: self.Ok())
+        name, _, status, feed, _ = ingest._fetch_rss_worker(("ING THINK", "https://t/rss"), {}, fresh=set())
+        assert status == "200" and len(feed.entries) == 1
+
+    def test_503_retried_as_chrome(self, monkeypatch):
+        ingest = self._ingest(monkeypatch)
+
+        class Busy:
+            status_code = 503
+            headers = {}
+
+            def raise_for_status(self):
+                raise ingest.requests.exceptions.HTTPError(response=self)
+        monkeypatch.setattr(ingest.requests, "get", lambda url, headers, timeout: Busy())
+        monkeypatch.setattr(ingest.netguard, "impersonated_get", lambda url, headers, timeout: self.Ok())
+        assert ingest._fetch_rss_worker(("SNB Press", "https://s/rss"), {}, fresh=set())[2] == "200"
+
+    def test_both_fail_reports_the_first_error(self, monkeypatch):
+        ingest = self._ingest(monkeypatch)
+
+        def boom(url, headers, timeout):
+            raise ingest.requests.exceptions.ConnectionError("reset")
+
+        def boom2(url, headers, timeout):
+            raise RuntimeError("curl: (35)")
+        monkeypatch.setattr(ingest.requests, "get", boom)
+        monkeypatch.setattr(ingest.netguard, "impersonated_get", boom2)
+        status = ingest._fetch_rss_worker(("X", "https://x/rss"), {}, fresh=set())[2]
+        assert status.startswith("err: ConnectionError")
+
+
+class TestCatalog:
+    def test_names_unique_and_feeds_set(self):
+        names = [s["name"] for s in sources.CATALOG]
+        assert len(names) == len(set(names))
+        assert all(s["feed"] for s in sources.CATALOG if s["kind"] == "rss")
+
+    def test_every_zone_is_declared(self):
+        assert set(sources.ZONE_ORDER) == set(sources.ZONES)
+        assert {s["zone"] for s in sources.CATALOG} <= set(sources.ZONES)
+        assert "NOK" in sources.ZONES      # Norges Bank

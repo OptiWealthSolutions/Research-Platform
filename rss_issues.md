@@ -110,3 +110,58 @@ Connu, non corrigé :
   (Bank Overground, discours BNS) ; lire `days_since_last` avant de conclure.
 - **ForexFactory** : `ff_calendar_nextweek.json` n'apparaît qu'en fin de semaine ; un weekly
   rédigé le samedi peut ne pas avoir l'agenda S+1 : prendre la source T1 ou l'agenda du Hub.
+
+---
+
+## Revue du 2026-12-01 (sources en erreur, flux primaires ajoutés)
+
+### Erreurs relevées dans `logs/ingest.log` : cause et traitement
+
+| Erreur | Cause | Traitement |
+|---|---|---|
+| HTTP 404 répétés (« tentative curl_cffi puis Playwright ») | 98 sur ~100 viennent de l'ancien scraper Banque de France (page supprimée) | déjà en `portal` depuis le 30/11 : plus de 404 depuis |
+| FXStreet Macro / Analysis : HTTP 403 | anti-bot intermittent | les deux flux répondent 200 avec `requests` le 01/12 ; repli curl_cffi déjà actif sur 403/429 |
+| SNB Press / Speeches / Press Releases : HTTP 503, ConnectionError | ancienne adresse `/public/en/rss/` | nouvelles adresses officielles `/public/rss/en/` ; repli curl_cffi aussi sur 5xx |
+| ING THINK : SSLError ; Bundesbank : SSLError + ERR_CONNECTION_CLOSED | poignée TLS refusée par intermittence à python-requests | repli curl_cffi (empreinte Chrome) sur SSLError / ConnectionError ; Bundesbank passe du scraper au flux RSS officiel des Discussion Papers |
+| Amundi : SSL UNEXPECTED_EOF ; Playwright Timeout 25000 ms | coupures réseau (même minute que des erreurs sur 20 autres sites, ligne ~24 360 du log) | rien à changer : la page répond 200 en 0,2 s |
+| ConnectionError WSJ (feeds.a.dj.com), Economist, Seeking Alpha ×4, Wells Fargo | même coupure réseau ; WSJ déjà déplacé vers feeds.content.dowjones.io le 30/11 | tous répondent 200 avec des articles du 30/11-01/12 |
+| `batch analysis failed: [Errno 61] Connection refused` ; passe qui s'arrête en `exit 1` | **Ollama** (127.0.0.1:11434, embeddings EmbeddingProp) arrêté : l'app `com.ollama.ollama` a quitté (code 0) | Ollama relancé ; une passe ne s'arrête plus quand l'embedder manque (`[!] analysis skipped`, articles gardés, analysés à la passe suivante) |
+| Avertissement Bank of Canada Publications, Wells Fargo Stories | cadence amont (2-3 semaines ; salle de presse ~10 jours) | `max_age=45` |
+| RBA ×4 avec 1 document | les flux RSS-CB de la RBA ne portent que le dernier élément (conception amont, lecture correcte) | rien ; l'historique se construit au fil des publications |
+| Retirées (BIS Hub, Banking NEP, BoE Bank Overground, Investing ×3) | flux figés | remplaçants : BIS Management Speeches ; BoE Bank Underground (30/11) ; flux officiels des banques centrales et des instituts statistiques ci-dessous |
+
+### Flux ajoutés (tous vérifiés le 01/12 : HTTP 200, éléments datés de moins de 3 mois, sans connexion)
+
+- **Fed** : Testimony, FEDS Notes, discours des présidents de Dallas et de Richmond.
+- **Eurosystème** : Bundesbank Discussion Papers (RSS) et Speeches, DNB News, Banco de España News.
+- **SNB** : Monetary Policy (évaluations trimestrielles + Bulletin), Interviews, Business Cycle Signals.
+- **BoC** : Working Papers, Monetary Policy Report. **RBNZ** : Research. **Riksbank** : Minutes.
+- **Norges Bank** (nouvelle zone NOK) : Press, Speeches, MPR, Regional Network, Staff Memo, Working Papers.
+- **BRI** : Management Speeches.
+- **Statistiques / Trésors** : Census Economic Indicators, StatCan The Daily, INSEE, Destatis (allemand),
+  Japan Cabinet Office (ESRI : PIB, commandes de machines), Japan MoF (interventions de change, JGB),
+  HM Treasury, Finance Canada.
+
+Sources : listes publiques GitHub de flux officiels (samlazs/libre-terminal, underloam/xnews,
+blocknine0/geomacro, investedia/investedia-backend), puis pages « RSS » des institutions.
+
+### Candidats écartés
+
+| Candidat | Raison |
+|---|---|
+| IMF (News, Blogs, Working Papers) | 403 Akamai pour tout client automatisé, même avec empreinte Chrome |
+| OECD newsroom | 403 / délai dépassé |
+| ABS (Australie) | plus de flux RSS (404 sur toutes les adresses connues) |
+| Stats NZ | flux `/rss/...` vide (0 élément) |
+| OFS / SECO (Suisse) | pas de flux trouvé (404) ou flux newsd vide |
+| U.S. Treasury | 404 (pas de flux public) |
+| e-Stat / Statistics Bureau Japan | 404 |
+| BCE : discours, Bulletin | 404 ; les discours BCE sont déjà dans ECB Press |
+| BIS Bulletin, Quarterly Review | 404 (seuls press, FSI, cbspeeches, mgmtspeeches existent) |
+| NY Fed speeches / staff reports, Fed Kansas City, Cleveland, Boston, Chicago, Philadelphie | flux vides ou 404 |
+| Atlanta Fed speeches ; BoC Staff Analytical Notes ; Norges « Articles and chronicles » | figés (février 2026, déc. 2025, 2023) |
+| Banca d'Italia | flux vides (0 élément) |
+| Bundesbank « Latest » ; Riksbank « Notices » | avis d'adjudication / opérationnels, bruit |
+| Commission européenne (presscorner) | trop large (tous domaines), bruit |
+| ING THINK FX | 1 seul élément, déjà couvert par ING THINK |
+| BNP Paribas, Rabobank, ABN AMRO (desks) | 403 / 404 / 503 : aucun flux public ; pas de desk FX/taux en libre accès avec RSS trouvé en plus d'ING THINK |
