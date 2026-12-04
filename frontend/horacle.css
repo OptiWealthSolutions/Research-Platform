@@ -1,4 +1,4 @@
-/* Horacle UI 1.0 — charte commune de l'écosystème Horacle.
+/* Horacle UI 1.4 — charte commune de l'écosystème Horacle.
    Source unique : Horacle Orchestrator/design/horacle-ui/. Chaque projet en garde une COPIE EXACTE
    (ne pas l'éditer sur place : modifier la source, puis recopier). Vérifier : scripts/design_sync.sh check
    Noir sur blanc, police système Apple, angles droits, couleur = signal. Préfixe ho- partout (pas de collision
@@ -22,6 +22,13 @@
   --ho-ease: 0.15s ease-out;
 }
 
+/* ── thèmes gris et noir (orchestrateur : Réglages › Général ; horacle.js pose html[data-ho-theme]) ── */
+html[data-ho-theme="gris"] { --ho-ink: #ececee; --ho-ink2: #d4d4d8; --ho-muted: #a3a3aa; --ho-faint: #76767d; --ho-line: #3f3f45;
+  --ho-line2: #35353a; --ho-bg: #2a2a2e; --ho-soft: #313136; --ho-pos: #7fb0f0; --ho-neg: #f0857d; --ho-warn: #e0b45a; }
+html[data-ho-theme="noir"] { --ho-ink: #f2f2f2; --ho-ink2: #d8d8d8; --ho-muted: #9a9aa0; --ho-faint: #6a6a70; --ho-line: #2a2a2e;
+  --ho-line2: #1f1f22; --ho-bg: #0c0c0d; --ho-soft: #141416; --ho-pos: #74a7ec; --ho-neg: #ef7a71; --ho-warn: #d9ab52; }
+html[data-ho-theme="gris"] .ho-dd-menu, html[data-ho-theme="noir"] .ho-dd-menu { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+
 /* ── barre d'écosystème (injectée par horacle.js, identique partout) ───────── */
 .ho-eco { position: sticky; top: 0; z-index: 50; height: var(--ho-eco-h); display: flex; align-items: center; gap: 30px; padding: 0 32px;
   border-bottom: 1px solid var(--ho-line); background: var(--ho-bg); font-family: var(--ho-font); font-size: 15.5px;
@@ -36,6 +43,28 @@
 .ho-eco .ho-mark i { width: 12px; height: 12px; background: var(--ho-ink); display: inline-block; }
 .ho-eco .ho-eco-sep { width: 1px; height: 20px; background: var(--ho-line); }
 .ho-eco .ho-eco-nav { display: flex; align-items: stretch; gap: 28px; height: 100%; }
+.ho-eco .ho-dd { position: relative; display: inline-flex; align-items: stretch; height: 100%; }
+.ho-eco .ho-dd-btn { background: none; border: 0; border-bottom: 2px solid transparent; border-top: 2px solid transparent; padding: 0; height: 100%;
+  display: inline-flex; align-items: center; gap: 6px; font: inherit; color: var(--ho-muted); cursor: pointer; transition: color var(--ho-ease); }
+.ho-eco .ho-dd-btn:hover, .ho-eco .ho-dd.open .ho-dd-btn { color: var(--ho-ink); }
+.ho-eco .ho-dd-btn.on { color: var(--ho-ink); border-bottom-color: var(--ho-ink); font-weight: 500; }
+.ho-eco .ho-dd-chev { font-size: 10px; line-height: 1; opacity: 0.7; transition: transform var(--ho-ease); }
+.ho-eco .ho-dd.open .ho-dd-chev { transform: rotate(180deg); }
+.ho-dd-menu { position: fixed; z-index: 80; min-width: 184px; background: var(--ho-bg); border: 1px solid var(--ho-line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08); display: none; flex-direction: column; padding: 4px 0; font-family: var(--ho-font); }
+.ho-dd-menu.open { display: flex; }
+.ho-dd-menu a { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 14px;
+  color: var(--ho-muted); text-decoration: none; font-size: 13.5px; border-left: 2px solid transparent; transition: background var(--ho-ease), color var(--ho-ease); }
+.ho-dd-menu a:hover { background: var(--ho-soft); color: var(--ho-ink); text-decoration: none; }
+.ho-dd-menu a.on { color: var(--ho-ink); font-weight: 600; border-left-color: var(--ho-ink); background: var(--ho-soft); }
+.ho-dd-menu .ho-dd-sub { font-size: 11px; color: var(--ho-faint); }
+.ho-dd-menu .ho-dd-foot { margin: 4px 0 0; padding: 8px 14px 4px; border-top: 1px solid var(--ho-line); font-size: 10.5px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--ho-faint); }
+.ho-eco a.ho-gear { flex: none; width: 34px; justify-content: center; margin-left: -14px; color: var(--ho-muted); }
+.ho-eco a.ho-gear:hover { color: var(--ho-ink); }
+.ho-eco a.ho-gear.on { color: var(--ho-ink); border-bottom-color: var(--ho-ink); }
+.ho-eco a.ho-gear svg { transition: transform 0.3s ease-out; }
+.ho-eco a.ho-gear:hover svg { transform: rotate(45deg); }
 .ho-eco .ho-eco-right { margin-left: auto; font-size: 13px; color: var(--ho-muted); white-space: nowrap; display: flex; gap: 14px; align-items: center; }
 
 /* ── en-tête et onglets fixes sous la barre d'écosystème ─────────────────── */
@@ -120,7 +149,7 @@ html[data-ho-app="thanos"] .page { max-width: none; width: 100%; }
 .ho-tab.active, .ho-tab[aria-selected="true"] { color: var(--ho-ink); border-bottom-color: var(--ho-ink); font-weight: 500; }
 
 /* ── boutons ────────────────────────────────────────────────────────────── */
-.ho-btn { height: 30px; padding: 0 12px; background: var(--ho-ink); color: #fff; border: 1px solid var(--ho-ink);
+.ho-btn { height: 30px; padding: 0 12px; background: var(--ho-ink); color: var(--ho-bg); border: 1px solid var(--ho-ink);
   border-radius: 0; font: 500 12.5px var(--ho-font); cursor: pointer; display: inline-flex; align-items: center;
   justify-content: center; gap: 6px; white-space: nowrap; text-decoration: none; transition: background var(--ho-ease), border-color var(--ho-ease); }
 .ho-btn:hover { background: var(--ho-ink2); text-decoration: none; }

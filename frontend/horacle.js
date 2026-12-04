@@ -1,38 +1,131 @@
-/* Horacle UI 1.2.1 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
+/* Horacle UI 1.7.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
    dans chaque projet). Injecte en haut de <body> la MÊME barre partout : marque et sections du desk.
    Une section mène soit à une vue de l'orchestrateur (:8700/#…), soit directement à une application.
    La section active est reconnue par le port (ou <script data-app="…">) et, dans l'orchestrateur, par l'ancre.
-   Aucune requête réseau, pas d'horloge (l'heure est affichée une seule fois, sur le Dashboard).
-   1.2 : le Digest vit dans le Dashboard ; Macro et Recherche côte à côte ; barre plus haute. */
+   1.3 : une copie locale charge d'abord la version vivante servie par l'orchestrateur (:8700/ui/horacle.js et
+   horacle.css) ; elle ne se dessine elle-même que si l'orchestrateur ne répond pas. La barre est donc identique
+   dans toutes les applications, même quand une copie n'a pas été resynchronisée. Investissement et Trading
+   deviennent des menus (Capitalis / Analyses / Doctrine ; PropFirm / Stratégies / Alpha & OOS).
+   1.4 : chaque menu reprend exactement les onglets de sa page (même ordre, mêmes noms) ; les applications
+   externes sont en pied de menu, marquées ↗. Système devient Réglages, derrière la roue crantée à droite.
+   Thème blanc / gris / noir / auto (html[data-ho-theme]) dans l'orchestrateur ; window.HoracleTheme.
+   1.5 : le Scoreboard rejoint le Desk ; Recherche devient un menu (Temps réel, Research Platform) ; Investissement
+   ouvre sur Portefeuille (plan du socle face au détenu). */
 (function () {
+  var ORCH = "http://127.0.0.1:8700/";
+  var cs = document.currentScript;
+  var dataApp = cs && cs.dataset ? cs.dataset.app : "";
+  var isLive = !!(cs && cs.src && cs.src.indexOf(ORCH + "ui/horacle.js") === 0);
+  if (!isLive && location.port !== "8700" && dataApp !== "orchestrator" && !window.__horacleEcoTried) {
+    window.__horacleEcoTried = true;
+    var settled = false;
+    var local = function () { if (settled) return; settled = true; boot(dataApp); };
+    var live = document.createElement("script");
+    live.src = ORCH + "ui/horacle.js";
+    if (dataApp) live.setAttribute("data-app", dataApp);
+    live.onload = function () { settled = true; if (!window.__horacleEco) boot(dataApp); };
+    live.onerror = local;
+    setTimeout(local, 1500);
+    var css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = ORCH + "ui/horacle.css";
+    (document.head || document.documentElement).appendChild(css);
+    (document.head || document.documentElement).appendChild(live);
+    return;
+  }
+  boot(dataApp);
+
+  function boot(me) {
   if (window.__horacleEco) return;
   window.__horacleEco = true;
-  var ORCH = "http://127.0.0.1:8700/";
+  // Thème : orchestrateur seulement (les autres applications n'ont pas encore de palette sombre)
+  var THEME_KEY = "horacle.theme";
+  var dark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  function themeGet() { try { return localStorage.getItem(THEME_KEY) || "blanc"; } catch (e) { return "blanc"; } }
+  function themeApply() {
+    var t = themeGet();
+    if (t === "auto") t = dark && dark.matches ? "noir" : "blanc";
+    if (t === "blanc") delete document.documentElement.dataset.hoTheme;
+    else document.documentElement.dataset.hoTheme = t;
+  }
+  window.HoracleTheme = {
+    get: themeGet,
+    set: function (t) { try { if (t === "blanc") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch (e) { /* privé */ } themeApply(); },
+  };
   var ITEMS = [
     { id: "overview", label: "Dashboard", hash: "" },
-    { id: "macro", label: "Macro", hash: "macro", ports: ["8000"] },
-    { id: "recherche", label: "Recherche", url: "http://127.0.0.1:3001/", ports: ["3001", "8001"] },
-    { id: "live", label: "Live", hash: "live" },
-    { id: "strategies", label: "Stratégies", url: "http://127.0.0.1:8050/", ports: ["8050"] },
-    { id: "propfirm", label: "PropFirm", url: "http://127.0.0.1:8830/", ports: ["8830"] },
-    { id: "perso", label: "Perso", hash: "perso", ports: ["8002", "5173"] },
-    { id: "systeme", label: "Système", hash: "systeme" },
+    { id: "macro", label: "Macro", ports: ["8000"], children: [
+      { id: "desk", label: "Desk", sub: "plan du jour, zones", hash: "macro/desk" },
+      { id: "theses", label: "Thèses", sub: "macro et tickers", hash: "macro/theses" },
+      { id: "daily", label: "Daily", sub: "note du jour", hash: "macro/daily" },
+      { id: "weekly", label: "Weekly", sub: "note de la semaine", hash: "macro/weekly" },
+      { id: "bilan", label: "Bilan", sub: "analyses jugées à terme", hash: "macro/bilan" },
+    ], apps: [{ id: "hub", label: "Horacle Hub", sub: ":8000 ↗", url: "http://127.0.0.1:8000/", ports: ["8000"] }] },
+    { id: "recherche", label: "Recherche", ports: ["3001", "8001"], children: [
+      { id: "veille", label: "Temps réel", sub: "squawk, calendrier", hash: "recherche/veille" },
+      { id: "alertes", label: "Alertes", sub: "boîte d'alertes", hash: "recherche/alertes" },
+      { id: "research", label: "Research Platform", sub: "articles, banques centrales", hash: "recherche/research" },
+    ], apps: [{ id: "research_app", label: "Research Platform", sub: ":3001 ↗", url: "http://127.0.0.1:3001/", ports: ["3001"] }] },
+    { id: "trading", label: "Trading", children: [
+      { id: "track", label: "Comptes live", sub: "MT5 du VPS", hash: "trading/track" },
+      { id: "fonds_propres", label: "Fonds propres", sub: "paniers", hash: "trading/fonds_propres" },
+      { id: "edge", label: "Alpha & OOS", sub: "usure, OOS vierge", hash: "trading/edge" },
+      { id: "thanos", label: "Thanos", sub: "backtests", hash: "trading/thanos" },
+      { id: "proplab", label: "PropFirm Lab", sub: "banc, paniers", hash: "trading/proplab" },
+      { id: "vps", label: "VPS & backtests", sub: "Honor, OVH", hash: "trading/vps" },
+    ], apps: [
+      { id: "thanos_app", label: "Thanos", sub: ":8050 ↗", url: "http://127.0.0.1:8050/", ports: ["8050"] },
+      { id: "proplab_app", label: "PropFirm Lab", sub: ":8830 ↗", url: "http://127.0.0.1:8830/", ports: ["8830"] },
+    ] },
+    { id: "investissement", label: "Investissement", children: [
+      { id: "portefeuille", label: "Portefeuille", sub: "plan et détenu", hash: "investissement/portefeuille" },
+      { id: "capitalis", label: "Capitalis", sub: "proposition, tracker", hash: "investissement/capitalis" },
+      { id: "equity", label: "Analyses", sub: "notes société", hash: "investissement/equity" },
+      { id: "doctrine_invest", label: "Doctrine", sub: "méthode", hash: "investissement/doctrine_invest" },
+    ], apps: [{ id: "capitalis_app", label: "Capitalis", sub: ":3002 ↗", url: "http://127.0.0.1:3002/", ports: ["3002", "8003"] }] },
+    { id: "perso", label: "Perso", children: [
+      { id: "taches", label: "Tâches", sub: "matrice, capture", hash: "perso/taches" },
+      { id: "objectifs", label: "Objectifs", sub: "objectifs, habitudes", hash: "perso/objectifs" },
+      { id: "activity", label: "Productivité", sub: "temps, livrables", hash: "perso/activity" },
+      { id: "apply", label: "Apply Tracker", sub: "candidatures", hash: "perso/apply" },
+    ], apps: [{ id: "apply_app", label: "Apply Tracker", sub: ":8002 ↗", url: "http://127.0.0.1:8002/", ports: ["8002", "5173"] }] },
+    { id: "learning", label: "Learning", children: [
+      { id: "apprendre", label: "Apprendre", sub: "sujets, plan, cartes", hash: "learning/apprendre" },
+      { id: "polyglot", label: "PolyGlot", sub: "FR → EN / ES", hash: "learning/polyglot" },
+    ] },
   ];
-  // Ancres de l'orchestrateur (anciennes comprises) → section de la barre
-  var ALIAS = { "": "overview", overview: "overview", macro: "macro", hub: "macro", live: "live", track: "live",
-    strategies: "strategies", thanos: "strategies", proplab: "propfirm", recherche: "recherche", research: "recherche",
-    digest: "overview", perso: "perso", os: "perso", apply: "perso", systeme: "systeme", code: "systeme", journal: "systeme" };
-  var APP_PORT = { orchestrator: "8700", thanos: "8050", proplab: "8830", research: "3001", apply: "8002", hub: "8000" };
-  var me = document.currentScript && document.currentScript.dataset.app;
+  var GEAR = { id: "reglages", label: "Réglages", hash: "reglages" };
+  // Ancres de l'orchestrateur → id d'item ou de sous-item ; les enfants s'ajoutent d'eux-mêmes plus bas.
+  var ALIAS = { "": "overview", overview: "overview", digest: "overview", hub: "macro", hubdaily: "daily", analyses: "theses", guide: "theses", scoreboard: "desk", modeles: "desk",
+    live: "track", strategies: "edge",
+    vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
+    reglages: "reglages", systeme: "reglages", general: "reglages", variables: "reglages", surveillance: "reglages",
+    code: "reglages", journal: "reglages", os: "reglages" };
+  ITEMS.forEach(function (i) {
+    ALIAS[i.id] = ALIAS[i.id] || i.id;
+    (i.children || []).forEach(function (c) { ALIAS[c.id] = c.id; });
+  });
+  var APP_PORT = { orchestrator: "8700", thanos: "8050", proplab: "8830", research: "3001", apply: "8002", hub: "8000", capitalis: "3002" };
   var port = me && APP_PORT[me] ? APP_PORT[me] : location.port;
   // Sans data-app (Dash charge assets/ tout seul, sans attribut) : l'application se déduit du port, pour que
   // les règles html[data-ho-app="…"] de horacle.css (mise en page, responsive) s'appliquent quand même.
   if (!me) Object.keys(APP_PORT).forEach(function (k) { if (APP_PORT[k] === port) me = k; });
   var inOrch = port === "8700" || me === "orchestrator";
+  if (inOrch) {
+    themeApply();
+    if (dark && dark.addEventListener) dark.addEventListener("change", themeApply);
+  }
   function current() {
-    if (inOrch) return ALIAS[location.hash.slice(1).split("/")[0]] || "overview";
-    var hit = ITEMS.find(function (i) { return (i.ports || []).indexOf(port) >= 0; });
-    return hit ? hit.id : "";
+    if (inOrch) {
+      var seg = location.hash.slice(1).split("/");
+      return (seg[1] && ALIAS[seg[1]]) || ALIAS[seg[0]] || "overview";
+    }
+    var hit = null;
+    ITEMS.forEach(function (i) {
+      if ((i.ports || []).indexOf(port) >= 0) hit = i.id;
+      (i.children || []).concat(i.apps || []).forEach(function (c) { if ((c.ports || []).indexOf(port) >= 0) hit = c.id; });
+    });
+    return hit || "";
   }
   function href(i) {
     if (i.url) return i.url;
@@ -45,16 +138,106 @@
     bar.setAttribute("role", "navigation");
     bar.setAttribute("aria-label", "Écosystème Horacle");
     var html = '<a class="ho-mark" href="' + (inOrch ? "#overview" : ORCH) + '" title="Horacle Orchestrator"><i></i>HORACLE</a><span class="ho-eco-sep"></span><nav class="ho-eco-nav">';
-    ITEMS.forEach(function (i) { html += '<a href="' + href(i) + '" data-ho-item="' + i.id + '">' + i.label + "</a>"; });
-    html += '</nav><span class="ho-eco-right" data-ho-slot></span>';
+    ITEMS.forEach(function (i) {
+      if (i.children && i.children.length) {
+        html += '<div class="ho-dd" data-ho-group="' + i.id + '">' +
+          '<button type="button" class="ho-dd-btn" data-ho-item="' + i.id + '" aria-expanded="false">' +
+          '<span>' + i.label + '</span><span class="ho-dd-chev">▾</span></button></div>';
+      } else {
+        html += '<a href="' + href(i) + '" data-ho-item="' + i.id + '">' + i.label + "</a>";
+      }
+    });
+    html += '</nav><span class="ho-eco-right" data-ho-slot></span>' +
+      '<a class="ho-gear" href="' + href(GEAR) + '" data-ho-item="reglages" title="Réglages : apparence, variables, surveillance, code" aria-label="Réglages">' +
+      '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8.6 1.5h2.8l.4 2.2c.6.2 1.1.5 1.6.9l2.1-.8 1.4 2.4-1.7 1.4c.1.6.1 1.2 0 1.8l1.7 1.4-1.4 2.4-2.1-.8c-.5.4-1 .7-1.6.9l-.4 2.2H8.6l-.4-2.2c-.6-.2-1.1-.5-1.6-.9l-2.1.8-1.4-2.4 1.7-1.4a5.6 5.6 0 0 1 0-1.8L3.1 6.2l1.4-2.4 2.1.8c.5-.4 1-.7 1.6-.9l.4-2.2ZM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/></svg></a>';
     bar.innerHTML = html;
     document.body.insertBefore(bar, document.body.firstChild);
+
+    // Menus déroulants flottants (évite tout rognage par overflow-x: auto de .ho-eco)
+    var menus = {};
+    var closeAll = function () {
+      bar.querySelectorAll(".ho-dd.open").forEach(function (d) {
+        d.classList.remove("open");
+        var b = d.querySelector(".ho-dd-btn");
+        if (b) b.setAttribute("aria-expanded", "false");
+      });
+      Object.keys(menus).forEach(function (k) { menus[k].classList.remove("open"); });
+    };
+    var openGroup = function (id) {
+      var wrap = bar.querySelector('.ho-dd[data-ho-group="' + id + '"]');
+      var m = menus[id];
+      if (!wrap || !m) return;
+      var wasOpen = m.classList.contains("open");
+      closeAll();
+      if (wasOpen) return;
+      var rect = wrap.getBoundingClientRect();
+      m.style.top = Math.round(rect.bottom) + "px";
+      m.style.left = Math.round(Math.min(rect.left, window.innerWidth - 200)) + "px";
+      m.classList.add("open");
+      wrap.classList.add("open");
+      var b = wrap.querySelector(".ho-dd-btn");
+      if (b) b.setAttribute("aria-expanded", "true");
+    };
+    ITEMS.forEach(function (i) {
+      if (!i.children || !i.children.length) return;
+      var menu = document.createElement("div");
+      menu.className = "ho-dd-menu";
+      menu.setAttribute("data-ho-menu", i.id);
+      var entry = function (c) {
+        return '<a href="' + href(c) + '" data-ho-sub="' + c.id + '"><span>' + c.label + '</span>' +
+          (c.sub ? '<span class="ho-dd-sub">' + c.sub + "</span>" : "") + "</a>";
+      };
+      menu.innerHTML = i.children.map(entry).join("") +
+        ((i.apps || []).length ? '<div class="ho-dd-foot">Applications</div>' + i.apps.map(entry).join("") : "");
+      document.body.appendChild(menu);
+      menus[i.id] = menu;
+      var wrap = bar.querySelector('.ho-dd[data-ho-group="' + i.id + '"]');
+      var timer = null;
+      var hoverAt = 0;
+      var enter = function () {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (!menu.classList.contains("open")) { openGroup(i.id); hoverAt = Date.now(); }
+      };
+      var leave = function () {
+        timer = setTimeout(function () {
+          if (!menu.matches(":hover") && !wrap.matches(":hover")) closeAll();
+        }, 120);
+      };
+      wrap.addEventListener("mouseenter", enter);
+      wrap.addEventListener("mouseleave", leave);
+      menu.addEventListener("mouseenter", enter);
+      menu.addEventListener("mouseleave", leave);
+      wrap.querySelector(".ho-dd-btn").addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        // le survol vient d'ouvrir le menu : ce clic ne doit pas le refermer
+        if (menu.classList.contains("open") && Date.now() - hoverAt < 600) return;
+        openGroup(i.id);
+      });
+      menu.addEventListener("click", function () { closeAll(); });
+    });
+    document.addEventListener("click", function (ev) {
+      if (!bar.contains(ev.target) && !ev.target.closest(".ho-dd-menu")) closeAll();
+    });
+    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") closeAll(); });
+    window.addEventListener("scroll", closeAll, { passive: true });
+
     var mark = function () {
       var cur = current();
+      var groupMap = {};
+      ITEMS.forEach(function (i) {
+        (i.children || []).concat(i.apps || []).forEach(function (c) { groupMap[c.id] = i.id; });
+      });
+      var activeGroup = groupMap[cur] || cur;
       bar.querySelectorAll("[data-ho-item]").forEach(function (a) {
-        var on = a.getAttribute("data-ho-item") === cur;
+        var id = a.getAttribute("data-ho-item");
+        var on = id === cur || id === activeGroup;
         a.classList.toggle("on", on);
         if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      });
+      Object.keys(menus).forEach(function (k) {
+        menus[k].querySelectorAll("[data-ho-sub]").forEach(function (a) {
+          a.classList.toggle("on", a.getAttribute("data-ho-sub") === cur);
+        });
       });
     };
     mark();
@@ -84,4 +267,5 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", build);
   else build();
+  }
 })();
