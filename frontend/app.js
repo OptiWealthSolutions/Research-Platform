@@ -482,11 +482,13 @@ async function refreshAll(spin) {
     const btn = $('btn-refresh');
     if (spin && btn) btn.classList.add('busy');
     try {
-        if (state.tab === 'quant') await loadQuantPapers();
-        else await loadPapers();
-        await loadMarketSentiment();
-        await loadBoard();
-        await loadStats();
+        // independent panels: fetched in parallel (the page waited for the sum of the four)
+        await Promise.all([
+            state.tab === 'quant' ? loadQuantPapers() : loadPapers(),
+            loadMarketSentiment(),
+            loadBoard(),
+            loadStats(),
+        ]);
     } finally {
         if (btn && !state.syncing) btn.classList.remove('busy');
     }

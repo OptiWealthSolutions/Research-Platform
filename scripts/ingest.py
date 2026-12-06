@@ -85,7 +85,55 @@ def _sig(title: str) -> frozenset:
                      if len(w) > 3 and w not in _STOP)
 
 
-def _is_fuzzy_dup(sig: frozenset, seen_sigs: list) -> bool:
+FUZZY_JACCARD = 0.82
+
+
+class SigIndex:
+    """Title signatures with an inverted index (word -> signatures holding it).
+
+    Same answer as scanning every signature, without the scan: Jaccard >= 0.82
+    implies |sig & s| >= 0.82 |sig|, so s misses at most 18 % of sig's words
+    and holds at least one of any (that many + 1) of them. The candidates are
+    the signatures holding one of sig's rarest words, then the exact test of
+    the scan. Used like the list it replaces (append, iteration, len)."""
+
+    def __init__(self, sigs=()):
+        self.sigs: list = []
+        self.post: dict = {}
+        for s in sigs:
+            self.append(s)
+
+    def append(self, sig: frozenset) -> None:
+        i = len(self.sigs)
+        self.sigs.append(sig)
+        for w in sig:
+            self.post.setdefault(w, []).append(i)
+
+    def __iter__(self):
+        return iter(self.sigs)
+
+    def __len__(self):
+        return len(self.sigs)
+
+    def is_dup(self, sig: frozenset) -> bool:
+        if len(sig) < 4:
+            return False
+        k = int((1 - FUZZY_JACCARD) * len(sig)) + 2       # > words sig may lack, with a margin
+        rare = sorted(sig, key=lambda w: len(self.post.get(w, ())))[:k]
+        cand = set()
+        for w in rare:
+            cand.update(self.post.get(w, ()))
+        for i in cand:
+            s = self.sigs[i]
+            union = len(sig | s)
+            if union and len(sig & s) / union >= FUZZY_JACCARD:
+                return True
+        return False
+
+
+def _is_fuzzy_dup(sig: frozenset, seen_sigs) -> bool:
+    if isinstance(seen_sigs, SigIndex):
+        return seen_sigs.is_dup(sig)
     if len(sig) < 4:
         return False
     for s in seen_sigs:
@@ -93,7 +141,7 @@ def _is_fuzzy_dup(sig: frozenset, seen_sigs: list) -> bool:
             continue
         inter = len(sig & s)
         union = len(sig | s)
-        if union and inter / union >= 0.82:   # Jaccard near-identical
+        if union and inter / union >= FUZZY_JACCARD:   # Jaccard near-identical
             return True
     return False
 
@@ -806,7 +854,7 @@ def _run(do_analyze=True, days=30, only=None):
     db = SessionLocal()
     seen = set()
     # preload existing title signatures so fuzzy dedup spans the whole DB
-    seen_sigs = [_sig(t) for (t,) in db.query(Paper.title).all()]
+    seen_sigs = SigIndex(_sig(t) for (t,) in db.query(Paper.title).all())
     total = 0
     try:
         keep = (lambda n: n in only) if only else (lambda n: True)
@@ -836,6 +884,13 @@ def _run(do_analyze=True, days=30, only=None):
                 db.rollback()
                 print(f"[!] analysis skipped: embedder unreachable ({type(e).__name__}: {str(e)[:80]}); "
                       f"is Ollama running? curl -s http://127.0.0.1:11434/api/tags")
+        try:
+            # catalogue vectors of the new articles now, not at the first /mcp/articles_catalog call
+            from backend import artcatalog
+            artcatalog.precompute_vectors(db, hours=48, budget_seconds=120)
+        except Exception as e:                       # embedder down: the catalogue embeds on demand
+            db.rollback()
+            print(f"[!] catalogue vectors skipped: {type(e).__name__}: {str(e)[:80]}")
         mf = {}
         try:
             from backend import macrofacts
