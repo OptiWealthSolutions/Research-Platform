@@ -42,9 +42,11 @@ the window; `end` moves the window back.
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import io
+import os
 import re
 import time
 from datetime import datetime, timedelta
@@ -208,11 +210,51 @@ def get_embedder():
     return f"{e.settings.embed_model}@{e.settings.embed_dim}", e.embed
 
 
+try:
+    from threadpoolctl import threadpool_limits as _threadpool_limits
+except ImportError:                            # optional: same results, slower
+    _threadpool_limits = None
+
+
+def one_blas_thread():
+    """Single-threaded BLAS for the many tiny products of the catalogue (45x256
+    by 256): the multi-threaded OpenBLAS paid a thread hand-off per product,
+    9 s for 7000 articles instead of 15 ms. Same results bit for bit."""
+    return _threadpool_limits(1, user_api="blas") if _threadpool_limits else contextlib.nullcontext()
+
+
 _PROTO_CACHE: dict = {}
+PROTO_DISK_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 
-def prototypes(model: str, embed) -> dict:
-    """Theme and zone prototype vectors (computed once per process)."""
+def _proto_file(model: str, texts: list[str]) -> str:
+    h = hashlib.sha1("\n".join([model, PROTO_VERSION, *texts]).encode()).hexdigest()[:16]
+    return os.path.join(PROTO_DISK_DIR, f"artcatalog_protos_{h}.npy")
+
+
+def _load_protos(fn: str, n: int) -> Optional[np.ndarray]:
+    try:
+        got = np.load(fn)
+    except (OSError, ValueError):
+        return None
+    return got if got.shape[0] == n and got.dtype == np.float32 else None
+
+
+def _save_protos(fn: str, vecs: np.ndarray) -> None:
+    try:
+        os.makedirs(PROTO_DISK_DIR, exist_ok=True)
+        tmp = f"{fn}.{os.getpid()}.tmp.npy"
+        np.save(tmp, vecs)
+        os.replace(tmp, fn)
+    except OSError:
+        pass
+
+
+def prototypes(model: str, embed, persist: bool = False) -> dict:
+    """Theme and zone prototype vectors, computed once per process. With
+    `persist` (the shared Qwen embedder) they are also kept on disk (data/,
+    keyed by a hash of the model name and the texts), so a restarted API does
+    not re-embed them on its first call."""
     key = (model, PROTO_VERSION)
     if key not in _PROTO_CACHE:
         names, texts = [], []
@@ -223,7 +265,12 @@ def prototypes(model: str, embed) -> dict:
         for z, p in ZONE_PROTOS.items():
             names.append(("zone", z))
             texts.append(p)
-        vecs = np.asarray(embed(texts), dtype=np.float32)
+        fn = _proto_file(model, texts) if persist else None
+        vecs = _load_protos(fn, len(texts)) if fn else None
+        if vecs is None:
+            vecs = np.asarray(embed(texts), dtype=np.float32)
+            if fn:
+                _save_protos(fn, vecs)
         _PROTO_CACHE[key] = {"names": names, "vecs": vecs}
     return _PROTO_CACHE[key]
 
@@ -266,6 +313,19 @@ def ensure_vectors(db, papers, *, embed=None, model: Optional[str] = None, budge
     return out
 
 
+def precompute_vectors(db, *, hours: float = 48, budget_seconds: float = 120) -> int:
+    """Embed the articles of the last `hours` that have no cached vector yet
+    (called at the end of an ingestion pass), so the first catalogue call of
+    the API does not wait for the embedder. Returns the vectors available."""
+    papers, _start = window_papers(db, hours=hours, end=utcnow())
+    if not papers:
+        return 0
+    model, embed = get_embedder()
+    prototypes(model, embed, persist=True)
+    return len(ensure_vectors(db, [p for p, _ in papers], embed=embed, model=model,
+                              budget_seconds=budget_seconds))
+
+
 # ---------------------------------------------------------------------------
 # scoring
 # ---------------------------------------------------------------------------
@@ -296,6 +356,26 @@ def top_themes(themes: dict[str, float], n: int = 3) -> list[tuple[str, float]]:
 # ---------------------------------------------------------------------------
 # lexical columns
 # ---------------------------------------------------------------------------
+_ASSET_RES: Optional[list[tuple[str, "re.Pattern"]]] = None
+
+
+def _asset_res() -> list[tuple[str, "re.Pattern"]]:
+    """One compiled pattern per commodity / index code: an alternation of its
+    words, each bounded by non-word characters (same matches as testing the
+    words one by one, compiled once instead of at every call)."""
+    global _ASSET_RES
+    if _ASSET_RES is None:
+        res = []
+        for code, words in {**ab.COMMODITIES, **ab.INDICES}.items():
+            ws = [w for w in words if w not in _ASSET_SKIP]
+            if code == "WTI":
+                ws += ["oil price", "oil prices", "crude oil", "crude prices", "crude futures"]
+            if ws:
+                res.append((code, re.compile(r"(?<![\w])(?:" + "|".join(re.escape(w) for w in ws) + r")(?![\w])")))
+        _ASSET_RES = res
+    return _ASSET_RES
+
+
 def assets_in(text: str) -> list[str]:
     """FX pairs, DXY, commodities and indices named in the text."""
     out: list[str] = []
@@ -307,11 +387,8 @@ def assets_in(text: str) -> list[str]:
     if fxcalls._DXY_RE.search(text) and "DXY" not in out:
         out.append("DXY")
     low = " " + text.lower() + " "
-    for code, words in {**ab.COMMODITIES, **ab.INDICES}.items():
-        ws = [w for w in words if w not in _ASSET_SKIP]
-        if code == "WTI":
-            ws += ["oil price", "oil prices", "crude oil", "crude prices", "crude futures"]
-        if any(re.search(r"(?<![\w])" + re.escape(w) + r"(?![\w])", low) for w in ws) and code not in out:
+    for code, rx in _asset_res():
+        if code not in out and rx.search(low):
             out.append(code)
     return out
 
@@ -388,41 +465,69 @@ def title_numbers(t: str) -> set[str]:
     return {n.lstrip("+").replace(",", ".") for n in _NUM.findall(t or "")}
 
 
+_DUP_EPS = 1e-4   # far above the float32 gap between a matrix product and a single dot
+_EPOCH = datetime(1970, 1, 1)
+
+
 def group_duplicates(rows: list[dict], vecs: dict[str, np.ndarray], brief_groups: dict[str, set]) -> None:
     """Sets row['grp'] (ref of the first report) and row['dup_n'] in place.
     Rows are taken in available_at order; a row joins the group whose first
-    report is the closest one that qualifies (see the module docstring)."""
+    report is the closest one that qualifies (see the module docstring).
+
+    Speed: the cosines to every earlier first report come from one matrix
+    product; only the leaders that could pass the lowest threshold (minus a
+    margin) are then compared one by one with the exact dot product of the
+    original loop, in the same order, so the groups are the same."""
     rows_t = sorted(rows, key=lambda r: (r["_av"] or datetime.min, r["id"]))
     leaders: list[dict] = []
     by_title: dict[str, str] = {}
+    dim = next((v.shape[0] for v in vecs.values()), 0)
+    lmat = np.zeros((len(rows_t), dim), dtype=np.float32)   # vectors of the leaders (0 when none)
+    lok = np.zeros(len(rows_t), dtype=bool)                  # leader has a vector and a date
+    lav = np.zeros(len(rows_t), dtype=np.float64)            # leader available_at (epoch s)
+    floor = min(DUP_COS, DUP_COS_NUMBER, DUP_COS_SHEET) - _DUP_EPS
+    win = timedelta(hours=DUP_HOURS).total_seconds()
+    lo = 0                                                   # first leader still in the window
     for r in rows_t:
         gid = None
         tk = _title_key(r["title"])
         if len(tk) > 12 and tk in by_title:
             gid = by_title[tk]
         v = vecs.get(r["id"])
-        if gid is None and v is not None and r["_av"]:
-            nums = title_numbers(r["title"])
-            bgs = brief_groups.get(r["id"], set())
-            best, best_cos = None, -1.0
-            for ld in leaders:
-                lv = vecs.get(ld["id"])
-                if lv is None or not ld["_av"] or (r["_av"] - ld["_av"]) > timedelta(hours=DUP_HOURS):
-                    continue
-                c = float(v @ lv)
-                thr = DUP_COS
-                if nums & ld["_nums"]:
-                    thr = min(thr, DUP_COS_NUMBER)
-                if bgs & brief_groups.get(ld["id"], set()):
-                    thr = min(thr, DUP_COS_SHEET)
-                if c >= thr and c > best_cos:
-                    best, best_cos = ld, c
-            if best is not None:
-                gid = best["grp"]
+        if gid is None and v is not None and r["_av"] and leaders:
+            n = len(leaders)
+            ts = (r["_av"] - _EPOCH).total_seconds()
+            # rows come in time order: leaders older than the window never come back
+            while lo < n and (not lok[lo] or ts - lav[lo] > win):
+                lo += 1
+            approx = lmat[lo:n] @ v
+            cand = lo + np.flatnonzero(lok[lo:n] & (approx >= floor) & ((ts - lav[lo:n]) <= win))
+            if cand.size:
+                nums = title_numbers(r["title"])
+                bgs = brief_groups.get(r["id"], set())
+                best, best_cos = None, -1.0
+                for i in cand:                     # leaders in their original order
+                    ld = leaders[i]
+                    if (r["_av"] - ld["_av"]) > timedelta(hours=DUP_HOURS):
+                        continue
+                    c = float(v @ vecs[ld["id"]])
+                    thr = DUP_COS
+                    if nums & ld["_nums"]:
+                        thr = min(thr, DUP_COS_NUMBER)
+                    if bgs & brief_groups.get(ld["id"], set()):
+                        thr = min(thr, DUP_COS_SHEET)
+                    if c >= thr and c > best_cos:
+                        best, best_cos = ld, c
+                if best is not None:
+                    gid = best["grp"]
         if gid is None:
             gid = r["ref"]
             r["_nums"] = title_numbers(r["title"])
+            i = len(leaders)
             leaders.append(r)
+            lv = vecs.get(r["id"])
+            if lv is not None and r["_av"]:
+                lmat[i], lok[i], lav[i] = lv, True, (r["_av"] - _EPOCH).total_seconds()
         r["grp"] = gid
         by_title.setdefault(tk, gid)
     sizes: dict[str, int] = {}
@@ -465,6 +570,7 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
     papers, start = window_papers(db, hours=hours, end=end)
     t0 = time.monotonic()
     vecs, protos, embed_error = {}, None, None
+    shared = embed is None
     if embed is None:
         try:
             model, embed = get_embedder()
@@ -472,7 +578,7 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
             embed, embed_error = None, f"embedder indisponible ({type(e).__name__}: {e})"[:200]
     if embed is not None:
         try:
-            protos = prototypes(model, embed)
+            protos = prototypes(model, embed, persist=shared)
             vecs = ensure_vectors(db, [p for p, _ in papers], embed=embed, model=model,
                                   budget_seconds=embed_budget_seconds)
         except Exception as e:                 # embedder down: catalogue by date, no score
@@ -489,22 +595,32 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
                          .filter(BriefItem.paper_id.in_(pids)).filter(BriefItem.group_id.isnot(None)).all()):
             brief_groups.setdefault(pid, set()).add(gid)
 
+    # theme / zone cosines first, single-threaded BLAS (see one_blas_thread):
+    # same per-vector product as before, same values
+    sims: dict[str, tuple[dict[str, float], dict[str, float]]] = {}
+    if protos is not None:
+        with one_blas_thread():
+            for p, _av in papers:
+                v = vecs.get(p.id)
+                if v is not None:
+                    sims[p.id] = theme_sims(v, protos)
+
     rows = []
+    accs: dict[str, tuple[str, int]] = {}
     for p, av in papers:
         head = f"{p.title or ''}. {_clean(p.abstract)[:800]}"
         if fulltext.access_of(p) == "full" and p.full_text:
             head += " " + p.full_text[:800]
-        v = vecs.get(p.id)
         th = raw = score = top = None
         tops: list[tuple[str, float]] = []
-        if v is not None and protos is not None:
-            th, zs = theme_sims(v, protos)
+        if p.id in sims:
+            th, zs = sims[p.id]
             raw, score = score_of(th, zs)
             tops = top_themes(th)
             top = tops[0][0]
             if is_listing_noise(p):            # dataset listings, not articles
                 score = 0.0
-        acc, chars = access_of(p)
+        acc, chars = accs[p.id] = access_of(p)
         meta = srcs.META.get(p.source) or {}
         rows.append({
             "id": p.id, "ref": _ref(p.id), "title": _clean(p.title), "url": p.source_url or p.pdf_url,
@@ -517,7 +633,8 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
             "raw": round(raw, 4) if raw is not None else None,
             "themes": [{"theme": t, "sim": round(s, 3)} for t, s in tops],
         })
-    group_duplicates(rows, vecs, brief_groups)
+    with one_blas_thread():
+        group_duplicates(rows, vecs, brief_groups)
 
     if zone:
         zone = zone.upper()
@@ -562,7 +679,7 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
            "embed_seconds": embed_seconds, "embed_model": model, "embed_error": embed_error,
            "access": {}, "type": by_type, "groups": n_groups}
     for p, _ in papers:
-        a, _c = access_of(p)
+        a, _c = accs[p.id]
         cov["access"][a] = cov["access"].get(a, 0) + 1
     return {"window": {"start": iso_z(start), "end": iso_z(end), "hours": hours},
             "filters": {"min_score": min_score, "types": types, "zone": zone, "collapse": collapse},

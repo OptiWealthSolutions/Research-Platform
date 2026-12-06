@@ -18,14 +18,16 @@ Fixes against the previous version:
 """
 from __future__ import annotations
 
+import copy
 import threading
+import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
-from sqlalchemy import desc, func, or_
+from sqlalchemy import and_, case, desc, func, or_
 from sqlalchemy.orm import Session, defer
 
 from . import events as ev
@@ -107,7 +109,43 @@ def _infer_doc_kind(p) -> str:
     )
 
 
+# build_market_sentiment reads ~13k rows and ranks them (0.2-0.4 s); the web UI asks for it
+# twice per page load (/api/market-sentiment, /api/board) and the orchestrator once more
+# (/mcp/get_board). A result is reused for SENTIMENT_TTL seconds while the data it reads has
+# not changed (newest analyzed_at / created_at): an analysis or an ingestion pass refreshes it.
+SENTIMENT_TTL = 60.0
+_SENTIMENT_CACHE: Dict[tuple, tuple] = {}
+_SENTIMENT_LOCK = threading.Lock()
+
+
+def _sentiment_fingerprint(db: Session) -> tuple:
+    return tuple(db.query(func.max(models.Paper.analyzed_at), func.max(models.Paper.created_at)).one())
+
+
 def build_market_sentiment(
+    db: Session,
+    *,
+    days: int = 7,
+    lookback_days: int = 90,
+    half_life_hours: float = 72.0,
+) -> dict:
+    """Market Sentiment Indicator (see _build_market_sentiment), cached SENTIMENT_TTL s."""
+    key = (int(days), int(lookback_days), float(half_life_hours))
+    fp = _sentiment_fingerprint(db)
+    hit = _SENTIMENT_CACHE.get(key)
+    if hit and hit[0] == fp and time.monotonic() - hit[1] < SENTIMENT_TTL:
+        return copy.deepcopy(hit[2])
+    with _SENTIMENT_LOCK:                      # concurrent page-load calls compute it once
+        hit = _SENTIMENT_CACHE.get(key)
+        if hit and hit[0] == fp and time.monotonic() - hit[1] < SENTIMENT_TTL:
+            return copy.deepcopy(hit[2])
+        ind = _build_market_sentiment(db, days=days, lookback_days=lookback_days,
+                                      half_life_hours=half_life_hours)
+        _SENTIMENT_CACHE[key] = (fp, time.monotonic(), ind)
+        return copy.deepcopy(ind)
+
+
+def _build_market_sentiment(
     db: Session,
     *,
     days: int = 7,
@@ -616,14 +654,21 @@ def mcp_platform_health(detailed: bool = True, db: Session = Depends(get_db)):
 def mcp_get_stats(horizon_days: Optional[int] = Query(None, ge=1, le=3650), db: Session = Depends(get_db)):
     now = utcnow()
     valid = models.Paper.published_date <= now
-    base = db.query(func.count(models.Paper.id)).filter(valid)
     cut = now - timedelta(days=horizon_days or 7)
+    P = models.Paper
+
+    def _n(cond):
+        return func.coalesce(func.sum(case((cond, 1), else_=0)), 0)
+    # the four counts in one scan of the table (was four queries)
+    total, analyzed, with_ft, in_window = db.query(
+        _n(valid), _n(and_(valid, P.analyzed_at.isnot(None))), _n(P.text_source.in_(["pdf", "html"])),
+        _n(and_(valid, P.published_date >= cut))).one()
     return {
-        "total": base.scalar() or 0,
-        "analyzed": base.filter(models.Paper.analyzed_at.isnot(None)).scalar() or 0,
-        "with_full_text": db.query(func.count(models.Paper.id)).filter(models.Paper.text_source.in_(["pdf", "html"])).scalar() or 0,
+        "total": total or 0,
+        "analyzed": analyzed or 0,
+        "with_full_text": with_ft or 0,
         "window_days": horizon_days or 7,
-        "in_window": db.query(func.count(models.Paper.id)).filter(valid, models.Paper.published_date >= cut).scalar() or 0,
+        "in_window": in_window or 0,
         "sentiment": dict(db.query(models.Paper.sentiment_label, func.count(models.Paper.id))
                           .filter(valid, models.Paper.sentiment_label.isnot(None))
                           .group_by(models.Paper.sentiment_label).all()),

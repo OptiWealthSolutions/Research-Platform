@@ -50,6 +50,27 @@ app.add_middleware(
 )
 
 
+class _JsonGZip:
+    """gzip (level 1: ~1.6 ms per 300 KB) for the large JSON / CSV answers when the client
+    accepts it (httpx and browsers do; the body they decode is unchanged). PDFs and
+    downloads are passed through: they do not compress and are streamed."""
+
+    def __init__(self, app, minimum_size: int = 32_000):
+        from starlette.middleware.gzip import GZipMiddleware
+        self.app = app
+        self.gz = GZipMiddleware(app, minimum_size=minimum_size, compresslevel=1)
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope["type"] == "http" else ""
+        if path.startswith(("/api/", "/mcp/")) and not path.endswith(("/pdf", "/download", "/report")):
+            await self.gz(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
+app.add_middleware(_JsonGZip)
+
+
 @app.middleware("http")
 async def _origin_guard(request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -176,13 +197,32 @@ def get_papers(
     if domain:
         query = query.filter(models.Paper.source.ilike(f"%{domain}%"))
 
-    papers = query.order_by(desc(models.Paper.published_date)).all()
+    query = query.order_by(desc(models.Paper.published_date))
 
-    # JSON-array tag filtering + recherche plein texte booléenne (Python, SQLite-friendly)
+    # JSON-array tag filtering + recherche plein texte booléenne (Python, SQLite-friendly).
+    # Rows are streamed in the same SQL order and the scan stops once skip + limit rows
+    # passed the filters (it used to load every paper of the window, 15k rows unfiltered).
+    # With a Python-side filter, the scan reads only the columns that filter needs, then
+    # loads the full rows of the papers kept (was: every column, 9 JSON decodes per row).
     tree = search_mod.parse(search) if search else None
     pair_n = mcp_mod.norm_pair(pair)
+    need = skip + limit if limit > 0 else None
+    P = models.Paper
+    cols = [P.id, P.source]
+    if zone_u:
+        cols.append(P.area)
+    if thematic_tags:
+        cols.append(P.thematic_tags)
+    if country_tags:
+        cols.append(P.country_tags)
+    if pair_n:
+        cols.append(P.currency_pairs)
+    if tree is not None:
+        cols += [P.title, P.abstract, P.summary, P.authors]
+    lite = len(cols) > 2
+    scan = query.with_entities(*cols) if lite else query
     out = []
-    for p in papers:
+    for p in (scan.yield_per(500) if need else scan.all()):
         if zone_u and not mcp_mod._zone_ok(p, zone_u):
             continue
         if thematic_tags and not any(t in (p.thematic_tags or []) for t in thematic_tags):
@@ -194,8 +234,17 @@ def get_papers(
         if tree is not None and not search_mod.match(tree, search_mod.text_blob(p, with_full_text=False)):
             continue
         out.append(p)
-
-    return out[skip:skip + limit]
+        if need and len(out) >= need:
+            break
+    out = out[skip:skip + limit]
+    if not lite:
+        return out
+    ids = [r.id for r in out]
+    full = {}
+    for i in range(0, len(ids), 500):
+        for p in (db.query(P).options(defer(P.full_text)).filter(P.id.in_(ids[i:i + 500]))):
+            full[p.id] = p
+    return [full[i] for i in ids]
 
 
 @app.get("/api/stats", response_model=schemas.StatsResponse)
@@ -626,9 +675,10 @@ def get_quant_taxonomy(
 @app.get("/api/events", response_model=List[schemas.MacroEvent])
 def get_events(limit: int = Query(12, ge=1, le=40), db: Session = Depends(get_db)):
     rows, _err = events_mod.upcoming(limit=limit)
-    recent = (db.query(models.Paper).options(defer(models.Paper.full_text))
+    # only the two JSON columns the count needs (was every column of 3 weeks of papers)
+    recent = (db.query(models.Paper.area, models.Paper.thematic_tags)
               .filter(models.Paper.published_date >= utcnow() - timedelta(days=21))
-              .filter(models.Paper.published_date <= utcnow()).all())
+              .filter(models.Paper.published_date <= utcnow()).all()) if rows else []
     out = []
     for e in rows:
         related = sum(1 for p in recent if e["bloc"] in (p.area or []) and e["theme"] in (p.thematic_tags or []))

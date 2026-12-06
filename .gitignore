@@ -29,3 +29,4 @@ research.db-wal
 data/
 .DS_Store
 .sitemap_skip.json
+bench_data/

@@ -7,7 +7,9 @@ different job from the macro feed: it is a *discovery* tool to find strategy
 ideas to backtest, not a chronological signal stream — so it is query-driven
 (asset × strategy × free text) and returns abstracts + PDFs, not sentiment.
 """
+import copy
 import re
+import time
 import urllib.parse
 
 import requests
@@ -109,8 +111,27 @@ def _pdf_from_links(entry):
     return f"https://arxiv.org/pdf/{m.group(1)}" if m else None
 
 
+# arXiv answers in 0.1-3 s and asks API clients to space their calls; new q-fin
+# submissions appear once a day. A successful answer is reused for SEARCH_TTL seconds.
+SEARCH_TTL = 600.0
+_SEARCH_CACHE: dict = {}
+
+
 def search(q="", cats=None, assets=None, strategies=None, max_results=40, sort="submittedDate"):
-    """Run an arXiv q-fin search. Returns list of paper dicts."""
+    """Run an arXiv q-fin search (cached SEARCH_TTL s). Returns list of paper dicts."""
+    key = (q, tuple(cats or ()), tuple(assets or ()), tuple(strategies or ()), max_results, sort)
+    hit = _SEARCH_CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < SEARCH_TTL:
+        return copy.deepcopy(hit[1])
+    out = _search(q, cats, assets, strategies, max_results, sort)
+    if out:                                    # an error returns []: never cached
+        if len(_SEARCH_CACHE) > 200:
+            _SEARCH_CACHE.clear()
+        _SEARCH_CACHE[key] = (time.monotonic(), out)
+    return copy.deepcopy(out)
+
+
+def _search(q="", cats=None, assets=None, strategies=None, max_results=40, sort="submittedDate"):
     search_query = build_query(q, cats, assets, strategies)
     if not search_query:
         return []
