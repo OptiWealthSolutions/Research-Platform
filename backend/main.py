@@ -407,7 +407,10 @@ def get_health(db: Session = Depends(get_db)):
     n_err = sum(r["status"] == "error" for r in rows)
     n_warn = sum(r["status"] == "warning" for r in rows)
     overall = "error" if n_err else "degraded" if n_warn else "healthy"
-    return schemas.HealthResponse(overall=overall, sources=sources_health)
+    briefs = articlebriefs.safe_health(db)
+    if briefs["status"] == "error" and overall == "healthy":
+        overall = "degraded"
+    return schemas.HealthResponse(overall=overall, sources=sources_health, article_briefs=briefs)
 
 
 @app.get("/api/central-banks", response_model=schemas.CentralBankResponse)

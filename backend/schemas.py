@@ -257,3 +257,6 @@ class SourceHealth(BaseModel):
 class HealthResponse(BaseModel):
     overall: str                               # "healthy" | "degraded" | "error"
     sources: List[SourceHealth]
+    # article sheets producer (articlebriefs.health): status ok | disabled | error,
+    # detail, fix, last_pass_at, last_sheet_at, sheets_24h, ...; error lowers overall to degraded
+    article_briefs: Optional[Dict[str, Any]] = None

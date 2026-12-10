@@ -10,6 +10,7 @@ the loop never waits for them, so a slow or absent LLM never delays
 ingestion. Their own lock makes a start while the previous pass still runs a
 no-op. BRIEFS_DISABLE=1 turns them off.
 """
+import json
 import os
 import subprocess
 import sys
@@ -23,11 +24,25 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 
 BRIEFS_BUDGET_MIN = os.environ.get("BRIEFS_BUDGET_MIN", "25")
 BRIEFS_LOG = os.path.join(ROOT, "logs", "article_briefs.log")
+BRIEFS_STATS = os.path.join(ROOT, "logs", "article_briefs.jsonl")      # backend/articlebriefs.STATS_PATH
 
 
 def start_briefs():
     """Start one article-briefs pass in the background (never waited for)."""
     if os.environ.get("BRIEFS_DISABLE") == "1":
+        # heartbeat in logs/article_briefs.jsonl (same line as articlebriefs.record_skip): the API
+        # health then says `briefs: disabled (...)`, not `error: no pass since ...`
+        llm_on = os.environ.get("LOCAL_LLM_ENABLE", "").strip() == "1"     # backend/localllm.enabled
+        line = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "skipped": "BRIEFS_DISABLE=1",
+                "llm_enabled": llm_on, "error": None}
+        try:
+            os.makedirs(os.path.dirname(BRIEFS_STATS), exist_ok=True)
+            with open(BRIEFS_STATS, "a") as f:
+                f.write(json.dumps(line) + "\n")
+        except OSError as e:
+            print(f"[!] briefs heartbeat not written: {e}", flush=True)
+        why = ", ".join((["LOCAL_LLM_ENABLE=0"] if not llm_on else []) + ["BRIEFS_DISABLE=1"])
+        print(f"[-] briefs: disabled ({why}): sheets not started", flush=True)
         return
     try:
         os.makedirs(os.path.dirname(BRIEFS_LOG), exist_ok=True)

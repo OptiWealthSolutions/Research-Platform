@@ -70,6 +70,10 @@ DEFAULT_MODEL = "lfm3:latest"     # same LFM-3 as macro_facts and the analysis l
 MAX_CHARS_READ = 7000           # characters of the text given to the LLM
 GROUP_WINDOW_HOURS = 72
 REGROUP_EVERY = 40              # articles filed between two dedup passes during a run
+STATS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs",
+                          "article_briefs.jsonl")   # one line per pass, written by scripts/article_briefs.py
+PASS_LATE_HOURS = 2.0           # loop: one pass per ingestion (30 min) with a 25 min budget
+SHEET_LATE_HOURS = 6.0          # no sheet for this long while articles wait = failure
 
 # ---------------------------------------------------------------------------
 # closed vocabularies
@@ -1206,11 +1210,14 @@ def run(db, *, days: float = 7, budget_seconds: Optional[float] = None, max_arti
     papers = pending(db, days=days, limit=max_articles)
     stats = {"pending": len(papers), "processed": 0, "ok": 0, "empty": 0, "gated": 0, "invalid": 0,
              "llm_error": 0, "items": 0, "rejected": 0, "llm_seconds": 0.0, "fetch_seconds": 0.0,
-             "access": {}, "gate": {}, "stopped": None}
+             "access": {}, "gate": {}, "stopped": None, "waiting_llm": 0}
     llm_ok = False
     if use_llm:
+        from . import localllm
+        stats["llm_enabled"] = localllm.enabled()
         llm_ok, detail = llm_available()
         stats["llm"] = detail
+        stats["llm_ok"] = llm_ok
         if not llm_ok:
             log(f"[briefs] LLM unavailable ({detail}): texts are fetched, sheets wait for the next run")
 
@@ -1254,6 +1261,7 @@ def run(db, *, days: float = 7, budget_seconds: Optional[float] = None, max_arti
                 res = {"status": "invalid", "reason": f"{type(e).__name__}: {e}"[:120]}
             st = res["status"]
             if st == "skipped_llm":
+                stats["waiting_llm"] += 1               # passed the gate, no LLM to read it
                 continue
             stats["processed"] += 1
             stats[st] = stats.get(st, 0) + 1
@@ -1281,7 +1289,124 @@ def run(db, *, days: float = 7, budget_seconds: Optional[float] = None, max_arti
     stats["llm_seconds_per_article"] = round(stats["llm_seconds"] / n_llm, 1) if n_llm else None
     stats["llm_seconds"] = round(stats["llm_seconds"], 1)
     stats["fetch_seconds"] = round(stats["fetch_seconds"], 1)
+    stats["error"] = run_failure(stats, use_llm=use_llm)
     return stats
+
+
+def run_failure(stats: dict, *, use_llm: bool = True) -> Optional[str]:
+    """Why a pass failed to produce the sheets it was there for, or None.
+
+    A pass whose LLM is off or unreachable, or whose every LLM call failed,
+    is a failure even if it filed gated rows: the articles worth reading got
+    no sheet. A pass with nothing to read (all gated, or nothing pending) is
+    fine. `--no-llm` passes are never failures."""
+    if not use_llm:
+        return None
+    sheets = stats.get("ok", 0) + stats.get("empty", 0)
+    if not stats.get("llm_ok", True):
+        return f"LLM unavailable ({stats.get('llm')}): {stats.get('waiting_llm', 0)} articles wait for a sheet"
+    tried = sheets + stats.get("invalid", 0) + stats.get("llm_error", 0)
+    if tried and not sheets:
+        return (f"no sheet written: {stats.get('llm_error', 0)} LLM errors, "
+                f"{stats.get('invalid', 0)} invalid answers out of {tried}")
+    return None
+
+
+def disabled_detail(stats: dict) -> str:
+    """'briefs: disabled (LOCAL_LLM_ENABLE=0, BRIEFS_DISABLE=1)' from a pass line."""
+    why = []
+    if stats.get("llm_enabled") is False:
+        why.append("LOCAL_LLM_ENABLE=0")
+    if stats.get("skipped"):
+        why.append(str(stats["skipped"]))
+    return f"briefs: disabled ({', '.join(why)})"
+
+
+def record_skip(reason: str, *, llm_enabled: bool, path: str = STATS_PATH,
+                now: Optional[datetime] = None) -> dict:
+    """Heartbeat line for a pass the ingestion loop did not start (BRIEFS_DISABLE):
+    health then says `disabled`, not `error: no pass since ...`."""
+    line = {"at": (now or utcnow()).strftime("%Y-%m-%dT%H:%M:%SZ"), "skipped": reason,
+            "llm_enabled": llm_enabled, "error": None}
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
+            f.write(json.dumps(line) + "\n")
+    except OSError:
+        pass
+    return line
+
+
+def last_pass(path: str = STATS_PATH) -> Optional[dict]:
+    """The stats line of the last pass (scripts/article_briefs.py), or None."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 16384))
+            lines = [ln for ln in f.read().decode("utf-8", "replace").splitlines() if ln.strip()]
+        return json.loads(lines[-1]) if lines else None
+    except (OSError, ValueError):
+        return None
+
+
+def health(db, now: Optional[datetime] = None, *, stats_path: str = STATS_PATH) -> dict:
+    """Is the sheet producer alive? Judged from what it wrote (table + last
+    pass line), never from this process' environment: the API does not run
+    the job and does not share its launchd variables.
+
+    status: ok | disabled (by decision: local LLM switched off, or the loop
+    skips the sheets with BRIEFS_DISABLE=1, and says so every pass) | error
+    (no pass lately, last pass failed, or no sheet for SHEET_LATE_HOURS while
+    articles wait)."""
+    from sqlalchemy import func
+    from .models import ArticleBrief, Paper
+    now = now or utcnow()
+    last_row = db.query(func.max(ArticleBrief.created_at)).scalar()
+    last_sheet = db.query(func.max(ArticleBrief.created_at)).filter(
+        ArticleBrief.status.in_(("ok", "empty"))).scalar()
+    sheets_24h = (db.query(func.count(ArticleBrief.paper_id))
+                  .filter(ArticleBrief.status.in_(("ok", "empty")),
+                          ArticleBrief.created_at >= now - timedelta(hours=24)).scalar() or 0)
+    waiting = (db.query(func.count(Paper.id))
+               .filter(Paper.published_date >= now - timedelta(days=2), Paper.published_date <= now,
+                       Paper.brief_at.is_(None)).scalar() or 0)
+    lp = last_pass(stats_path)
+    lp_at = None
+    if lp and lp.get("at"):
+        try:
+            lp_at = datetime.strptime(lp["at"], "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            lp_at = None
+    out = {"status": "ok", "detail": None, "fix": None, "last_pass_at": lp.get("at") if lp else None,
+           "last_pass_error": (lp or {}).get("error"), "last_row_at": iso_z(last_row),
+           "last_sheet_at": iso_z(last_sheet), "sheets_24h": sheets_24h, "articles_without_sheet_48h": waiting,
+           "model": (lp or {}).get("model")}
+    plist = "~/Library/LaunchAgents/io.optiwealth.research.ingest.plist"
+    if lp_at is None or now - lp_at > timedelta(hours=PASS_LATE_HOURS):
+        out.update(status="error",
+                   detail=f"no article-briefs pass since {out['last_pass_at'] or 'ever'}",
+                   fix=f"ingestion loop running (launchctl print gui/$UID/io.optiwealth.research.ingest)? "
+                       f"BRIEFS_DISABLE in {plist}? logs/article_briefs.log")
+    elif lp.get("llm_enabled") is False or lp.get("skipped"):
+        out.update(status="disabled", detail=disabled_detail(lp),
+                   fix=f"by decision (2026-12-01: lfm3 heats the Mac). To turn back on: LOCAL_LLM_ENABLE=1 and no "
+                       f"BRIEFS_DISABLE in {plist}, then launchctl bootout + bootstrap")
+    elif lp.get("error"):
+        out.update(status="error", detail=lp["error"], fix="logs/article_briefs.log; Ollama and the model "
+                                                            "(curl 127.0.0.1:11434/api/tags)")
+    elif waiting and (last_sheet is None or now - last_sheet > timedelta(hours=SHEET_LATE_HOURS)):
+        out.update(status="error",
+                   detail=f"no sheet since {out['last_sheet_at'] or 'ever'} while {waiting} articles wait",
+                   fix="logs/article_briefs.log")
+    return out
+
+
+def safe_health(db) -> dict:
+    """health() for the API: a probe failure is reported, never raised."""
+    try:
+        return health(db)
+    except Exception as e:
+        return {"status": "error", "detail": f"health probe failed: {type(e).__name__}: {e}"[:200], "fix": None}
 
 
 # ---------------------------------------------------------------------------
