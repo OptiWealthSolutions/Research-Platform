@@ -28,6 +28,7 @@ BRIEFS_LOG = os.path.join(ROOT, "logs", "article_briefs.log")
 def start_briefs():
     """Start one article-briefs pass in the background (never waited for)."""
     if os.environ.get("BRIEFS_DISABLE") == "1":
+        print("[!] article briefs NOT started: BRIEFS_DISABLE=1 (health: article_briefs = error)", flush=True)
         return
     try:
         os.makedirs(os.path.dirname(BRIEFS_LOG), exist_ok=True)

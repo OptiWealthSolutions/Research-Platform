@@ -638,6 +638,10 @@ def mcp_platform_health(detailed: bool = True, db: Session = Depends(get_db)):
     n_err = sum(r["status"] == "error" for r in ingested)
     n_warn = sum(r["status"] == "warning" for r in ingested)
     overall = "error" if n_err > len(ingested) * 0.25 else "degraded" if (n_err or n_warn) else "healthy"
+    from . import articlebriefs
+    briefs = articlebriefs.safe_health(db)
+    if briefs["status"] == "error" and overall == "healthy":
+        overall = "degraded"
     zs: Dict[str, Dict[str, int]] = {}
     for r in rows:
         zs.setdefault(r["zone"], {}).setdefault(r["status"], 0)
@@ -646,7 +650,7 @@ def mcp_platform_health(detailed: bool = True, db: Session = Depends(get_db)):
             "counts": {"ingested_sources": len(ingested), "error": n_err, "warning": n_warn,
                        "portal": sum(r["status"] == "portal" for r in rows),
                        "retired": sum(r["status"] == "retired" for r in rows)},
-            "zones_summary": zs,
+            "zones_summary": zs, "article_briefs": briefs,
             "sources": rows if detailed else [{"name": r["name"], "status": r["status"]} for r in rows]}
 
 

@@ -8,7 +8,12 @@ resumes where it stopped (articles without a sheet). A file lock makes a
 second pass started while one runs a no-op. The ingestion loop
 (automate_platform.py) starts one pass in the background after each
 ingestion, so a slow or absent LLM never delays ingestion. Stats (time per
-article, volume) are appended to logs/article_briefs.jsonl.
+article, volume, error) are appended to logs/article_briefs.jsonl; the API
+reads the last line for its health (`article_briefs` in /api/health and
+/mcp/platform_health).
+
+Exit code 2 when the pass produced no sheet it should have (LLM switched off
+or unreachable, every LLM call failed): see articlebriefs.run_failure.
 """
 import argparse
 import fcntl
@@ -25,7 +30,7 @@ from backend.models import Base  # noqa: E402
 from backend import articlebriefs  # noqa: E402
 
 LOCK_PATH = os.path.join(ROOT, ".briefs.lock")
-STATS_PATH = os.path.join(ROOT, "logs", "article_briefs.jsonl")
+STATS_PATH = articlebriefs.STATS_PATH
 
 
 def is_running() -> bool:
@@ -77,6 +82,9 @@ def main() -> int:
                 f.write(json.dumps(stats) + "\n")
         except OSError:
             pass
+        if stats.get("error"):                     # nothing produced that should have been: fail loudly
+            print(f"[!] article briefs FAILED: {stats['error']}", flush=True)
+            return 2
         return 0
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)

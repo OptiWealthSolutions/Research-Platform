@@ -357,3 +357,79 @@ def test_boilerplate_is_dropped():
     txt = "The FXStreet Insights Team is a group of journalists that handpicks market observations by 3 experts."
     b = ab.validate({"items": [item(kind="event", quote=txt)]}, txt, paper(source="FXStreet Macro"))
     assert b.items == [] and b.rejected[0]["why"] == "boilerplate"
+
+
+# ---------------------------------------------------------------------------
+# failure visibility: a pass that writes no sheet is an error, health says so
+# ---------------------------------------------------------------------------
+def _stats(**kw):
+    d = {"pending": 10, "ok": 0, "empty": 0, "gated": 0, "invalid": 0, "llm_error": 0, "waiting_llm": 0,
+         "llm_ok": True, "llm": "lfm3:latest", "llm_enabled": True}
+    d.update(kw)
+    return d
+
+
+def test_run_failure():
+    assert ab.run_failure(_stats(ok=3, gated=5)) is None
+    assert ab.run_failure(_stats(gated=10)) is None                       # nothing worth reading
+    assert ab.run_failure(_stats(llm_ok=False, waiting_llm=4), use_llm=False) is None
+    off = ab.run_failure(_stats(llm_ok=False, llm_enabled=False, llm="lfm3 off", gated=6, waiting_llm=4))
+    assert off and "LLM unavailable" in off and "4 articles" in off
+    assert "3 LLM errors" in ab.run_failure(_stats(llm_error=3))
+    assert ab.run_failure(_stats(invalid=2)) is not None
+    assert ab.run_failure(_stats(invalid=2, empty=1)) is None
+
+
+def test_run_reports_llm_switched_off(db, monkeypatch):
+    from backend.models import Paper
+    monkeypatch.delenv("LOCAL_LLM_ENABLE", raising=False)
+    monkeypatch.setattr(ab.fulltext, "ensure", lambda p, retry_after_hours=6: (ING_TEXT, "html"))
+    monkeypatch.setattr(ab.fulltext, "access_of", lambda p: "full")
+    import backend.database as database
+    from sqlalchemy.orm import sessionmaker
+    monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=db.get_bind()))
+    now = utcnow()
+    db.add(Paper(id="fx1", title="FX Daily: Jobs data to keep dollar supported", abstract="", source="ING THINK",
+                 published_date=now - timedelta(hours=1), published_precision="datetime",
+                 created_at=now - timedelta(hours=1), clean_title_hash="fx1"))
+    db.commit()
+    st = ab.run(db, days=1, log=lambda m: None)
+    assert st["llm_enabled"] is False and st["llm_ok"] is False
+    assert st["error"] and "LLM unavailable" in st["error"]
+
+
+def _write_pass(tmp_path, **kw):
+    p = tmp_path / "ab.jsonl"
+    p.write_text(json.dumps({"at": "2000-01-01T00:00:00Z"}) + "\n" + json.dumps(kw) + "\n")
+    return str(p)
+
+
+def test_health(db, tmp_path):
+    now = utcnow()
+    at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    # never ran
+    h = ab.health(db, now, stats_path=str(tmp_path / "none.jsonl"))
+    assert h["status"] == "error" and "no article-briefs pass" in h["detail"]
+    # ran long ago (loop stopped, BRIEFS_DISABLE)
+    old = (now - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert ab.health(db, now, stats_path=_write_pass(tmp_path, at=old, error=None))["status"] == "error"
+    # recent pass, LLM switched off
+    h = ab.health(db, now, stats_path=_write_pass(tmp_path, at=at, llm_enabled=False, llm="off", error="x"))
+    assert h["status"] == "disabled"
+    # recent pass that failed
+    h = ab.health(db, now, stats_path=_write_pass(tmp_path, at=at, llm_enabled=True, error="no sheet written"))
+    assert h["status"] == "error" and h["detail"] == "no sheet written"
+    # recent good pass, nothing waiting
+    assert ab.health(db, now, stats_path=_write_pass(tmp_path, at=at, llm_enabled=True, error=None))["status"] == "ok"
+    # recent good pass, but articles wait and no sheet ever written
+    from backend.models import Paper
+    db.add(Paper(id="w1", title="t", abstract="", source="ING THINK", published_date=now - timedelta(hours=1),
+                 published_precision="datetime", created_at=now, clean_title_hash="w1"))
+    db.commit()
+    h = ab.health(db, now, stats_path=_write_pass(tmp_path, at=at, llm_enabled=True, error=None))
+    assert h["status"] == "error" and "1 articles wait" in h["detail"]
+    # then a sheet lands
+    _add(db, "s1", "ING THINK", "FX Daily", ING_TEXT,
+         [item(quote="The ECB left its deposit rate unchanged at 2.00% on Thursday", value=2.0, driver="rates")], 1)
+    h = ab.health(db, utcnow(), stats_path=_write_pass(tmp_path, at=at, llm_enabled=True, error=None))
+    assert h["status"] == "ok" and h["sheets_24h"] == 1
