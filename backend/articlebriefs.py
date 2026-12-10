@@ -1312,6 +1312,31 @@ def run_failure(stats: dict, *, use_llm: bool = True) -> Optional[str]:
     return None
 
 
+def disabled_detail(stats: dict) -> str:
+    """'briefs: disabled (LOCAL_LLM_ENABLE=0, BRIEFS_DISABLE=1)' from a pass line."""
+    why = []
+    if stats.get("llm_enabled") is False:
+        why.append("LOCAL_LLM_ENABLE=0")
+    if stats.get("skipped"):
+        why.append(str(stats["skipped"]))
+    return f"briefs: disabled ({', '.join(why)})"
+
+
+def record_skip(reason: str, *, llm_enabled: bool, path: str = STATS_PATH,
+                now: Optional[datetime] = None) -> dict:
+    """Heartbeat line for a pass the ingestion loop did not start (BRIEFS_DISABLE):
+    health then says `disabled`, not `error: no pass since ...`."""
+    line = {"at": (now or utcnow()).strftime("%Y-%m-%dT%H:%M:%SZ"), "skipped": reason,
+            "llm_enabled": llm_enabled, "error": None}
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
+            f.write(json.dumps(line) + "\n")
+    except OSError:
+        pass
+    return line
+
+
 def last_pass(path: str = STATS_PATH) -> Optional[dict]:
     """The stats line of the last pass (scripts/article_briefs.py), or None."""
     try:
@@ -1329,7 +1354,8 @@ def health(db, now: Optional[datetime] = None, *, stats_path: str = STATS_PATH) 
     pass line), never from this process' environment: the API does not run
     the job and does not share its launchd variables.
 
-    status: ok | disabled (passes run, local LLM switched off) | error
+    status: ok | disabled (by decision: local LLM switched off, or the loop
+    skips the sheets with BRIEFS_DISABLE=1, and says so every pass) | error
     (no pass lately, last pass failed, or no sheet for SHEET_LATE_HOURS while
     articles wait)."""
     from sqlalchemy import func
@@ -1361,9 +1387,10 @@ def health(db, now: Optional[datetime] = None, *, stats_path: str = STATS_PATH) 
                    detail=f"no article-briefs pass since {out['last_pass_at'] or 'ever'}",
                    fix=f"ingestion loop running (launchctl print gui/$UID/io.optiwealth.research.ingest)? "
                        f"BRIEFS_DISABLE in {plist}? logs/article_briefs.log")
-    elif lp.get("llm_enabled") is False:
-        out.update(status="disabled", detail=lp.get("llm"),
-                   fix=f"LOCAL_LLM_ENABLE=1 in {plist} (backend/localllm.py), then restart the ingest job")
+    elif lp.get("llm_enabled") is False or lp.get("skipped"):
+        out.update(status="disabled", detail=disabled_detail(lp),
+                   fix=f"by decision (2026-12-01: lfm3 heats the Mac). To turn back on: LOCAL_LLM_ENABLE=1 and no "
+                       f"BRIEFS_DISABLE in {plist}, then launchctl bootout + bootstrap")
     elif lp.get("error"):
         out.update(status="error", detail=lp["error"], fix="logs/article_briefs.log; Ollama and the model "
                                                             "(curl 127.0.0.1:11434/api/tags)")

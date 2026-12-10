@@ -433,3 +433,28 @@ def test_health(db, tmp_path):
          [item(quote="The ECB left its deposit rate unchanged at 2.00% on Thursday", value=2.0, driver="rates")], 1)
     h = ab.health(db, utcnow(), stats_path=_write_pass(tmp_path, at=at, llm_enabled=True, error=None))
     assert h["status"] == "ok" and h["sheets_24h"] == 1
+
+
+def test_disabled_by_decision(db, tmp_path, monkeypatch):
+    """BRIEFS_DISABLE heartbeat from the loop, or a pass with lfm3 off: health says
+    `briefs: disabled (...)`, never ok, and does not count as an error."""
+    import importlib
+    now = utcnow()
+    path = str(tmp_path / "ab.jsonl")
+    line = ab.record_skip("BRIEFS_DISABLE=1", llm_enabled=False, path=path, now=now)
+    assert ab.disabled_detail(line) == "briefs: disabled (LOCAL_LLM_ENABLE=0, BRIEFS_DISABLE=1)"
+    h = ab.health(db, now, stats_path=path)
+    assert h["status"] == "disabled" and h["detail"] == "briefs: disabled (LOCAL_LLM_ENABLE=0, BRIEFS_DISABLE=1)"
+    # a real pass with lfm3 switched off
+    path2 = _write_pass(tmp_path, at=now.strftime("%Y-%m-%dT%H:%M:%SZ"), llm_enabled=False, error="LLM unavailable")
+    assert ab.health(db, now, stats_path=path2)["detail"] == "briefs: disabled (LOCAL_LLM_ENABLE=0)"
+    # the ingestion loop writes the same line without importing the backend
+    monkeypatch.setenv("BRIEFS_DISABLE", "1")
+    monkeypatch.delenv("LOCAL_LLM_ENABLE", raising=False)
+    ap = importlib.import_module("automate_platform")
+    path3 = str(tmp_path / "loop.jsonl")
+    monkeypatch.setattr(ap, "BRIEFS_STATS", path3)
+    ap.start_briefs()
+    lp = ab.last_pass(path3)
+    assert lp["skipped"] == "BRIEFS_DISABLE=1" and lp["llm_enabled"] is False
+    assert ab.health(db, utcnow(), stats_path=path3)["status"] == "disabled"

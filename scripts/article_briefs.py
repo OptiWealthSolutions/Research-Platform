@@ -12,8 +12,9 @@ article, volume, error) are appended to logs/article_briefs.jsonl; the API
 reads the last line for its health (`article_briefs` in /api/health and
 /mcp/platform_health).
 
-Exit code 2 when the pass produced no sheet it should have (LLM switched off
-or unreachable, every LLM call failed): see articlebriefs.run_failure.
+Exit code 3 when the local LLM is switched off (LOCAL_LLM_ENABLE unset, by
+decision since 2026-12-01), 2 when the pass produced no sheet it should have
+(LLM unreachable, every LLM call failed): see articlebriefs.run_failure.
 """
 import argparse
 import fcntl
@@ -82,6 +83,10 @@ def main() -> int:
                 f.write(json.dumps(stats) + "\n")
         except OSError:
             pass
+        if stats.get("llm_enabled") is False:      # switched off by decision: say so, never "ok"
+            print(f"[-] {articlebriefs.disabled_detail(stats)}: {stats.get('waiting_llm', 0)} articles "
+                  f"without a sheet", flush=True)
+            return 3
         if stats.get("error"):                     # nothing produced that should have been: fail loudly
             print(f"[!] article briefs FAILED: {stats['error']}", flush=True)
             return 2
