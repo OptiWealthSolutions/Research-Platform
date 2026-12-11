@@ -632,6 +632,8 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
             "score": round(score, 1) if score is not None else None,
             "raw": round(raw, 4) if raw is not None else None,
             "themes": [{"theme": t, "sim": round(s, 3)} for t, s in tops],
+            "sentiment": (round(float(p.sentiment_score), 3) if p.sentiment_score is not None else None),
+            "sentiment_label": p.sentiment_label,
         })
     with one_blas_thread():
         group_duplicates(rows, vecs, brief_groups)
@@ -693,6 +695,9 @@ METHOD = {
               f"lifestyle) - best macro cosine); score = 100 x clip((raw - {SCORE_LO}) / ({SCORE_HI} - {SCORE_LO})). "
               "A ranking aid, not a judgement: the reading LLM decides."),
     "themes": "the 3 nearest themes with their cosine (company / crypto / lifestyle are non-macro families)",
+    "sentiment": ("directional sentiment of the article as stored by the analysis engine (embedding_prop Track A, "
+                  "-1..+1; research papers are forced to 0 / neutral). Raw per-article value, skewed negative on "
+                  "news wording: compare zones with GET /api/market-sentiment (percentile against 90 days)."),
     "type": TYPE_HELP,
     "access": {"full": "full text stored (paper_fulltext returns it)",
                "abstract": "only the feed abstract could be read",
