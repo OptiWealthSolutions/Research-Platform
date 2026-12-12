@@ -7,13 +7,19 @@
 
 Labels: backend/newsengine_data/labels.json (600 articles) and the corrections made
 in the UI (table news_labels, weight LEO_WEIGHT, they replace the first label).
+Public corpus, direction heads only, weight FOREX_WEIGHT: 2 265 forex headlines of 2023
+labelled by people (https://zenodo.org/record/7976208), read from data/newsengine/ext_forex
+(not versioned). Absent: training goes on without it and says so.
 A new model is refused when it measures worse than the one in service (--force to keep it).
 """
 import argparse
+import csv
 import hashlib
 import json
 import os
 import sys
+from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -29,6 +35,24 @@ from backend.timeutil import utcnow  # noqa: E402
 
 LEO_WEIGHT = 5.0
 SEEDS = 4
+REF_DAYS = 17
+FOREX_WEIGHT = 0.1          # chosen by cross-validation among 0, 0.1, 0.3, 1 (2026-12-12)
+FOREX = Path(__file__).resolve().parents[1] / "data" / "newsengine" / "ext_forex" / "sentiment_annotated_with_texts.csv"
+
+
+def forex(path=FOREX):
+    """(articles, pairs, labels of the first currency -1 0 1) of the public corpus, or None."""
+    if not path.exists():
+        print(f"corpus public absent : {path}")
+        return None
+    seen, rows = set(), []
+    with open(path, encoding="utf-8", newline="") as f:
+        for x in csv.DictReader(f):
+            if x["title"] not in seen:
+                seen.add(x["title"])
+                rows.append(x)
+    docs = ne.docs_from_items([{"title": x["title"], "text": x["text"][:4000], "source": x["source"]} for x in rows])
+    return docs, [x["ticker"] for x in rows], np.array([{"Negative": -1, "Neutral": 0, "Positive": 1}[x["true_sentiment"]] for x in rows])
 
 
 def load(db):
@@ -90,10 +114,13 @@ def fit(D, X, idx, pidx):
     a["risk_w"], a["risk_b"] = m.coef_, m.intercept_
     m = Ridge(1.0).fit(X["doc"][idx], D["riskv"][idx], sample_weight=even(D["riskv"][idx], wi))
     a["riskreg_w"], a["riskreg_b"] = m.coef_, m.intercept_
-    wp = D["pw"][pidx]
-    m = softclf(X["fx"][pidx], D["py"][pidx], wp)
+    xp, yp, vp, wp = X["fx"][pidx], D["py"][pidx], D["pv"][pidx], D["pw"][pidx]
+    if X.get("ext") is not None:                         # public corpus: never part of a measure
+        xp, yp, vp = np.r_[xp, X["ext"]], np.r_[yp, D["ey"]], np.r_[vp, D["ey"] / 2]
+        wp = np.r_[wp, np.full(len(D["ey"]), FOREX_WEIGHT)]
+    m = softclf(xp, yp, wp)
     a["fx_w"], a["fx_b"] = m.coef_, m.intercept_
-    m = Ridge(1.0).fit(X["fx"][pidx], D["pv"][pidx], sample_weight=even(D["pv"][pidx], wp))
+    m = Ridge(1.0).fit(xp, vp, sample_weight=even(vp, wp))
     a["fxreg_w"], a["fxreg_b"] = m.coef_, m.intercept_
     # our space: themes (whitened), importance, tone
     idx, wi = whole, D["w"][whole]
@@ -111,11 +138,23 @@ def spearman(a, b):
     return float(spearmanr(a, b)[0])
 
 
+def interval(values, n=2000):
+    """95 % interval of a mean over articles, resampled by article (groups = first column)."""
+    g = np.array([v[0] for v in values])
+    x = np.array([v[1] for v in values], float)
+    u, inv = np.unique(g, return_inverse=True)
+    s, k = np.bincount(inv, x), np.bincount(inv)
+    R = np.random.RandomState(0).randint(0, len(u), (n, len(u)))
+    m = s[R].sum(1) / k[R].sum(1)
+    return [round(float(q), 3) for q in (x.mean(), *np.percentile(m, [2.5, 97.5]))]
+
+
 def evaluate(D, X):
     """Out-of-fold measures: an article is never judged by a model that saw it."""
     n, meta = len(D["imp"]), {"themes": D["themes"], "id": "cv"}
     acc = {k: [] for k in ("imp_rho", "imp_err", "theme", "risk_ok", "risk_contre", "risk_err", "fx_ok", "fx_contre",
                            "fx_err", "fx_sign", "fx_prec", "fx_rec", "fx_when_err", "nn_theme", "nn_raw")}
+    per = {k: {} for k in ("theme", "risk", "risk_gain", "fx", "fx_gain", "fx_prec", "fx_contre")}    # article by article, with intervals
     for s in range(SEEDS):
         fold = np.random.RandomState(s).randint(0, 5, int(D["pg"].max()) + n)     # pairs follow their article
         imp, th, rk = np.zeros(n), np.empty(n, object), [None] * n
@@ -147,6 +186,14 @@ def evaluate(D, X):
             raw = np.array([np.sign(r.get("raw", r["score"] or 0)) if abs(r.get("raw", r["score"] or 0)) >= ne.DEAD_BAND
                             else 0 for r in res])
             k = lab != 9
+            own = np.flatnonzero(hr) if name == "risk" else D["pg"]
+            base = y == 0                                # always answering "no direction"
+            for j in np.flatnonzero(k):
+                per[name].setdefault(j, (own[j], []))[1].append(lab[j] == y[j])
+                per[f"{name}_gain"].setdefault(j, (own[j], []))[1].append(float(lab[j] == y[j]) - base[j])
+                if name == "fx" and lab[j]:
+                    per["fx_prec"].setdefault((s, j), (own[j], []))[1].append(lab[j] == y[j])
+                    per["fx_contre"].setdefault((s, j), (own[j], []))[1].append(lab[j] * y[j] < 0)
             acc[f"{name}_ok"].append(np.mean(lab[k] == y[k])); acc[f"{name}_contre"].append(np.mean(lab[k] * y[k] < 0))
             acc[f"{name}_err"].append(1 - k.mean())
             if name == "fx":
@@ -155,7 +202,25 @@ def evaluate(D, X):
                 acc["fx_prec"].append(np.mean(lab[d] == y[d])); acc["fx_rec"].append(np.mean(lab[k & (y != 0)] != 0))
                 if (~k).any():
                     acc["fx_when_err"].append(np.mean(raw[~k] == y[~k]))
-    return {k: round(float(np.mean(v)), 3) for k, v in acc.items() if v}
+        for j, good in zip(np.flatnonzero(ht), (th == np.array(D["themes"], object)[D["theme"]])[ht]):
+            per["theme"].setdefault(j, (j, []))[1].append(good)
+    met = {k: round(float(np.mean(v)), 3) for k, v in acc.items() if v}
+    met["ci95"] = {k: interval([(g, np.mean(v)) for g, v in d.values()]) for k, d in per.items() if d}
+    return met
+
+
+def reference(db, days=REF_DAYS):
+    """Scale of the articles: constants measured once on the last `days` days, stored with the model."""
+    since = utcnow() - timedelta(days=days)
+    ids = [i for i, t, a in db.query(Paper.id, Paper.title, Paper.abstract).filter(
+        Paper.published_date > since, Paper.published_date <= utcnow(),
+        (Paper.doc_kind.is_(None)) | (Paper.doc_kind != "paper")) if not ne.reader.is_dataset(t, a)]
+    reads = []
+    for i in range(0, len(ids), 64):
+        reads += ne.read_texts(db.query(Paper).filter(Paper.id.in_(ids[i:i + 64])).all(), db=db)
+        db.commit()
+        db.expunge_all()
+    return {**ne.norm_constants(reads), "from": since.strftime("%Y-%m-%d"), "to": utcnow().strftime("%Y-%m-%d"), "articles": len(reads)}
 
 
 def main():
@@ -191,6 +256,13 @@ def main():
     X = {"doc": ne.ollama_embed([ne.doc_text(p) for p in docs[:n_docs]]),
          "fx": ne.ollama_embed([ne.fx_text(docs[i], c) for i, c, _ in pairs])}
     db.close()
+    ext = forex()
+    if ext:
+        ed, ep, ey = ext
+        X["ext"] = np.r_[ne.ollama_embed([ne.fx_text(p, k[:3]) for p, k in zip(ed, ep)]),
+                         ne.ollama_embed([ne.fx_text(p, k[3:]) for p, k in zip(ed, ep)])]
+        D["ey"] = np.r_[ey, -ey]
+        counts["corpus public"] = len(ey)
     met = evaluate(D, X)
     for k, v in met.items():
         print(f"  {k:12} {v}")
@@ -209,6 +281,14 @@ def main():
             "labels": {"articles": n_docs, "direction_only": len(docs) - n_docs, "pairs": len(pairs), **counts}, "metrics": met, "embed_model": ne.EMBED_MODEL}
     out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out, meta=json.dumps(meta, ensure_ascii=False), **arrays)
+    if ne.model_path() == out:                           # second pass: the scale needs the readings of this very model
+        db = SessionLocal()
+        meta["norm"] = reference(db)
+        db.close()
+        # the scale is part of the identity: a new one means the articles are read again
+        meta["id"] = f"{ne.ENGINE}:{hashlib.sha1((digest + json.dumps(meta['norm'], sort_keys=True)).encode()).hexdigest()[:8]}"
+        np.savez_compressed(out, meta=json.dumps(meta, ensure_ascii=False), **arrays)
+        print("échelle :", {k: v for k, v in meta["norm"].items() if k != "importance"})
     print(f"écrit : {out} ({out.stat().st_size // 1024} Ko), modèle {meta['id']}")
     return 0
 

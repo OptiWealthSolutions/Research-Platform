@@ -238,7 +238,8 @@ TIER_LABELS = {1: "official (central bank, statistical office, multilateral)",
                2: "major press, wire, bank / fund research",
                3: "aggregator"}
 AGGREGATORS = re.compile(r"seeking alpha|investing|fxstreet|forexlive|nasdaq|calculated risk|yahoo|benzinga|"
-                         r"zerohedge|marketscreener|tradingview", re.I)
+                         r"zerohedge|marketscreener|tradingview|action forex|babypips|orbex|marketpulse|marc to market|"
+                         r"fxempire|rttnews|currency news|macrobusiness|oilprice", re.I)
 _WIRE = re.compile(r"\((?:Reuters|Bloomberg|AP|AFP|Dow Jones)\)|©\s*Reuters|\bReuters\)\s*-|"
                    r"^\s*[A-Z][A-Za-z ,.]{2,40}\((?:Reuters|Bloomberg)\)", re.M)
 

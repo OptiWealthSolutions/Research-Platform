@@ -273,7 +273,7 @@ function readChips(p) {
     const fx = Object.entries(rd.fx || {}).filter(([, s]) => s.label !== 'neutral').map(([c, s]) =>
         s.label === 'error'
             ? `<span class="ne-chip err" title="${esc(s.error || 'lecture contradictoire')}">${esc(c)} erreur</span>`
-            : `<span class="ne-chip ${toneCls(s.label)}" title="${esc(c)} ${signed(s.score)} : devise plus ${s.score > 0 ? 'forte' : 'faible'}">${toneArrow(s.label)} ${esc(c)}</span>`);
+            : `<span class="ne-chip ${toneCls(s.label)}" title="${esc(c)} ${signed(s.score)} : devise plus ${s.score > 0 ? 'forte' : 'faible'}${forceTxt(s)}">${toneArrow(s.label)} ${esc(c)}${s.z != null ? ` ${signed(s.z, 1)}` : ''}</span>`);
     const r = rd.risk || {};
     if (r.label === 'error') fx.push(`<span class="ne-chip err" title="${esc(r.error || '')}">Risque erreur</span>`);
     else if (r.label === 'positive' || r.label === 'negative') fx.push(`<span class="ne-chip ${toneCls(r.label)}" title="Ton du risque ${signed(r.score)}">Risque ${signed(r.score, 1)}</span>`);
@@ -289,13 +289,19 @@ function sentimentChip(p) {
     return `<span class="ne-chip ${toneCls(lbl)}" title="Ton du texte">Ton ${signed(Number(p.sentiment_score))}</span>`;
 }
 
-// barre -1 à +1 : intervalle à 90 %, repère au net, filet central à zéro
-function ciBar(net, err, cls) {
+// barre -1 à +1 : intervalle de confiance, repère au net, filet central à zéro
+function ciBar(net, lo95, hi95, cls) {
     if (net == null) return '<span class="ne-ci"></span>';
     const x = (v) => ((Math.max(-1, Math.min(1, v)) + 1) * 50).toFixed(1);
-    const lo = x(net - (err || 0)), hi = x(net + (err || 0));
+    const lo = x(lo95 ?? net), hi = x(hi95 ?? net);
     return `<span class="ne-ci ${cls}"><i style="left:${lo}%;width:${(hi - lo).toFixed(1)}%"></i><b style="left:${x(net)}%"></b></span>`;
 }
+
+const ciTxt = (m) => (m && m.lo != null ? `[${signed(m.lo)} ; ${signed(m.hi)}]` : 'n/d');
+// le signe n'est dit que si l'intervalle à 95 % exclut zéro
+const SIGN_FR = { hausse: 'signe établi', baisse: 'signe établi', 'partagé': 'signe non établi', 'trop peu': 'trop peu d\'articles', muet: 'muet' };
+// force d'un article, sur une échelle commune à toutes les devises
+const forceTxt = (s) => (s.z == null ? '' : ` · force ${signed(s.z, 1)} fois l'article habituel`);
 
 function pairsHtml(p) {
     const pairs = (p.currency_pairs || []).slice(0, 4).map(fx => `<span class="pair-chip">${esc(fx)}</span>`).join('');
@@ -592,7 +598,7 @@ const REGION_OF = {
 };
 let zoneOpen = null;
 
-/* Sens de chaque devise dans les news (48 h) : net, marge à 90 %, ce qui a été lu, ce qui est en erreur. */
+/* Sens de chaque devise dans les news (48 h) : net, intervalle à 95 %, ce qui a été lu, ce qui est en erreur. */
 async function loadMarketSentiment() {
     const strip = $('market-sentiment-strip');
     if (!strip) return;
@@ -612,12 +618,13 @@ function renderZones(strip, b) {
             <button class="ne-zone${zoneOpen === z.zone ? ' on' : ''}" data-z="${esc(z.zone)}">
                 <span class="k"><b>${esc(z.zone)}</b><em>${z.n}</em></span>
                 <span class="v ${ZONE_CLS[z.label] || ''}">${signed(z.net)}</span>
-                ${ciBar(z.net, z.err, ZONE_CLS[z.label] || '')}
-                <span class="s">${esc(z.label)}${(z.coverage || {}).erreurs ? ` · <span class="err">${z.coverage.erreurs} err</span>` : ''}</span>
+                ${ciBar(z.net, z.lo, z.hi, ZONE_CLS[z.label] || '')}
+                <span class="s">${ciTxt(z)}</span>
+                <span class="s">${esc(SIGN_FR[z.label] || z.label)}${(z.coverage || {}).erreurs ? ` · <span class="err">${z.coverage.erreurs} err</span>` : ''}</span>
             </button>`).join('')}</div>
         <div class="ne-foot"><b>Sens des devises dans les news, 48 h</b><span>${b.events} actualités</span>
             <span>${pc(b.read)} lues sur le texte entier</span>
-            <span class="${b.errors ? 'err' : ''}">${b.errors} en erreur, hors calcul</span><span>marge à 90 %</span></div>
+            <span class="${b.errors ? 'err' : ''}">${b.errors} en erreur, hors calcul</span><span>intervalle de confiance à 95 %</span></div>
         <div id="ne-zone-detail"></div>`;
     const open = () => {
         const z = b.zones.find(x => x.zone === zoneOpen), el = $('ne-zone-detail');
@@ -651,12 +658,13 @@ function zoneDetail(z, b) {
         <div><h4>${esc(z.zone)} plus forte</h4><ul class="ne-arts">${list(z.up)}</ul></div>
         <div><h4>${esc(z.zone)} plus faible</h4><ul class="ne-arts">${list(z.down)}</ul></div>
         <div><h4>Mesure</h4><ul class="ne-facts">
-            <li><span>Net</span><span>${signed(z.net)} <em>± ${z.err != null ? z.err.toFixed(2) : 'n/d'}</em></span></li>
+            <li><span>Net</span><span>${signed(z.net)} <em>${ciTxt(z)}</em></span></li>
+            <li><span>Signe</span><span>${esc(SIGN_FR[z.label] || z.label)}</span></li>
             <li><span>Contre la médiane passée</span><span>${z.vs_past != null ? signed(z.vs_past) : `n/d <em>${z.days || 0} jours sur 10</em>`}</span></li>
             <li><span>Attention</span><span>${z.attention != null ? `×${z.attention.toFixed(2)}` : 'n/d'}</span></li>
-            <li><span>Ton du risque</span><span>${signed(rk.net)} <em>± ${rk.err != null ? rk.err.toFixed(2) : 'n/d'}</em></span></li>
+            <li><span>Ton du risque</span><span>${signed(rk.net)} <em>${ciTxt(rk)}</em></span></li>
             <li><span>Textes lus · extraits · paywall</span><span>${c.lus || 0} · ${c.extrait || 0} · ${c.paywall || 0}</span></li></ul>
-            <h4>Jour par jour</h4><div class="ne-hist">${h.map(d => `<span title="${esc(d.date)} : ${signed(d.net)} sur ${d.n}"><i class="${d.net >= 0 ? 'up' : 'down'}" style="height:${(Math.abs(d.net) / max * 50).toFixed(1)}%"></i></span>`).join('')}</div></div>
+            <h4>Jour par jour</h4><div class="ne-hist">${h.map(d => `<span title="${esc(d.date)} : ${signed(d.net)} ${ciTxt(d)} sur ${d.n}${d.sign ? '' : ', signe non établi'}"><i class="${d.net >= 0 ? 'up' : 'down'}${d.sign ? '' : ' flat'}" style="height:${(Math.abs(d.net) / max * 50).toFixed(1)}%"></i></span>`).join('')}</div></div>
         <div><h4>Sujets</h4><ul class="ne-facts">${th || '<li class="none">n/d</li>'}</ul>
             ${(z.errors || []).length ? `<h4>En erreur</h4><ul class="ne-arts">${z.errors.map(e => `<li class="wide"><div>${esc(e.title)}<em class="err">${esc(e.error || '')}</em></div></li>`).join('')}</ul>` : ''}
             <button class="f-btn" data-region="${esc(REGION_OF[z.zone] || '')}">Filtrer le flux</button></div>
@@ -864,11 +872,11 @@ function readingHtml(p) {
     if (rd.status === 'dataset') return '<div class="section-label">LECTURE DU MOTEUR</div><p class="ne-note">Mise à jour statistique : ni score ni ton.</p>';
     const row = (key, name, s) => `<li data-k="${key}"><span class="n">${esc(name)}</span>
         ${s.label === 'error' ? `<span class="err msg">${esc(s.error || 'lecture contradictoire')}</span><span class="err">erreur</span>`
-            : `${ciBar(s.score, 0, toneCls(s.label))}<span class="${toneCls(s.label)}">${signed(s.score)}</span>`}
+            : `${ciBar(s.score, s.score, s.score, toneCls(s.label))}<span class="${toneCls(s.label)}" title="Sens, de −1 à +1${forceTxt(s)}">${signed(s.score)}${s.z != null ? ` <em class="fz">${signed(s.z, 1)}</em>` : ''}</span>`}
         <span class="fix">${[[-1, '\u25BC'], [0, '='], [1, '\u25B2']].map(([v, t]) => `<button data-v="${v}" title="Corriger : ${v > 0 ? 'hausse' : v < 0 ? 'baisse' : 'neutre'}">${t}</button>`).join('')}</span></li>`;
     const th = (rd.themes || []).map(t => `${themeFr(t.theme)} ${Math.round(t.p * 100)} %`).join(' · ');
     return `<div class="section-label">LECTURE DU MOTEUR <span class="ne-basis${rd.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span></div>
-        <div class="ne-read"><p class="ne-note">${esc(th)}</p>
+        <div class="ne-read"><p class="ne-note">${esc(th)}${rd.pct != null ? ` · importance au-dessus de ${rd.pct} % des articles` : ''}</p>
             <ul class="ne-rows">${Object.entries(rd.fx || {}).map(([c, s]) => row(c, c, s)).join('')}${row('risk', 'Risque', rd.risk || {})}</ul>
             <p class="ne-note" id="ne-fix-hint">Lecture fausse ? Cliquer sur le bon sens : la correction compte cinq fois plus au prochain entraînement.</p></div>
         <div class="section-label">ARTICLES PROCHES</div><ul class="ne-arts" id="ne-near"><li class="none">Recherche...</li></ul>`;

@@ -462,7 +462,7 @@ titles share a number such as `2.2%`, ≥ 0.75 when their article sheets share a
 Example: `GET /mcp/articles_catalog?hours=24&format=csv`, then
 `GET /mcp/paper_fulltext?paper_id=RP-xxxxxxxx` for each pick.
 
-### 26. News engine: `GET /mcp/news_zones`, `GET /mcp/news_engine`, `POST /mcp/news_score`
+### 26. News engine: `GET /mcp/news_zones`, `GET /mcp/news_pulse`, `GET /mcp/news_engine`, `POST /mcp/news_score`
 
 `backend/newsengine.py`. One reading per article, Qwen3 embeddings only (`qwen3-embedding:0.6b`,
 1024 d, frozen, Ollama), no generative model: importance 0-100, theme (18), risk tone, direction of
@@ -471,13 +471,14 @@ first (`backend/reader.py`: text of the free articles, paywalls marked, never by
 
 **Rule: score and tone always agree, otherwise it is an error.** The label is derived from the score;
 the sign is read twice (classifier and regression); in a headline about one pair both sides come from
-one move with opposite signs; a headline that writes the opposite move counts as a contradiction. An
+the reading of its first currency, with opposite signs; a headline that writes the opposite move counts as a contradiction. An
 error has no score, label `error`, is left out of every average and is counted. Writing a
 contradictory `sentiment_score` / `sentiment_label` raises `ScoreToneMismatch`.
 
 | Route | Answer |
 |---|---|
-| `news_zones?hours=48` | per currency: `net` ± `err` (90 %), `label` (hausse, baisse, partagé, trop peu), `risk`, `coverage` (texts read, extracts, paywalls), `up` / `down` (articles that carry it), `themes` (share against its own past), `attention`, `history` by day, `vs_past` (10 days at least), `errors` |
+| `news_zones?hours=48` | per currency: `net` with its 95 % interval `lo` / `hi` (`err` = half of it), `sign` (+1 / -1 only when the interval leaves zero out, 0 = sign not established), `label` (hausse, baisse, partagé, trop peu), `risk`, `coverage` (texts read, extracts, paywalls), `up` / `down` (articles that carry it), `themes` (share against its own past), `attention`, `history` by day, `vs_past` (10 days at least), `errors` |
+| `news_pulse?days=14` | per currency, hour by hour: `net` of the last 24 h, `lo` / `hi`, `sign`, `z` (distance to its own past in standard deviations, 10 days of past at least) and `extremes` (first hour beyond 2 standard deviations, sign established, with the headlines that carry it) |
 | `news_engine?days=7` | articles read, scored, in error, measures of the model in cross-validation |
 | `news_score` | body `{"items": [{"title", "text", "source"}]}`, 200 at most: the same reading for another project (the Hub) |
 
@@ -486,10 +487,30 @@ Also: `GET /api/papers/{id}/neighbours` (closest articles in our space), `POST /
 
 **Training.** `scripts/train_news.py` prints the cross-validation, `--publish` writes
 `backend/newsengine_data/model.npz`. Labels: `newsengine_data/labels.json` (one annotator, title and
-start of abstract) and the corrections of `news_labels`. Measures of 2026-12-12 (827 articles, 903
-article-currency pairs): importance Spearman 0.86, mean error 9.7 points; theme 74 %; risk tone 73 %,
-wrong sign 2 %; currency 70 %, wrong sign 3.6 %; a stated direction is right 62 % of the time, 56 % on
-hard cases. The direction of one article is fragile: read the net of a zone with its error.
+start of abstract) and the corrections of `news_labels`. Directions also learn from 2 265 forex headlines of 2023
+labelled by people (zenodo.org/record/7976208, weight 0.1, not versioned). Measures of 2026-12-12 (827 articles,
+903 article-currency pairs), 95 % intervals resampled by article:
+
+| Reading | Measure | 95 % interval | Verdict |
+|---|---|---|---|
+| theme | 74.0 % right | 70.9 to 77.0 | established |
+| currency | 73.3 % right, +16.0 points on "no direction" | +12.6 to +19.4 | established |
+| stated direction | right 70.1 % of the time | 65.1 to 74.8 | established |
+| stated direction | opposite 8.7 % of the time | 5.9 to 12.0 | |
+| risk tone | 72.4 % right, +2.8 points on "neutral" | -0.6 to +6.2 | **not established: the interval holds zero** |
+
+**Interval of a net.** Articles on one subject in the same 6 hours, or of one outlet, are not independent:
+the variance is clustered both ways. Checked on two random halves of the outlets: the gap between the
+halves is covered 95.6 % of the time (the former 90 % margin covered 77 %).
+
+**One scale for every article.** `fx.<currency>.z` = score x importance, in multiples of the usual article of
+that currency (root mean square over 2026-11-25 to 2026-12-12, stored in the model file, so the same article
+keeps the same value). No centring: the sign never changes. `pct` = rank of the importance on the same period.
+
+**Link with prices** (2026-12-12). Net of the last 24 h against the move of the currency index: same day, rank
+correlation +0.37 [+0.12 ; +0.61] on our articles (12 days), +0.38 [+0.24 ; +0.50] on the 2023 headlines (57 days).
+Next day: +0.10 [-0.09 ; +0.25] and -0.06 [-0.20 ; +0.08], not established. The engine describes a move, it does
+not announce one. To run again as the history grows: Hub, `scripts/news_vs_indices.py`.
 
 ## Legacy aliases
 

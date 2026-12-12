@@ -45,8 +45,9 @@ def paper(title, hours=1.0, **k):
     N[0] += 1
     k.setdefault("source", "Reuters")
     k.setdefault("clean_title_hash", f"h{N[0]}")
+    k.setdefault("created_at", utcnow())
     return Paper(id=f"p{N[0]}", title=title, abstract=k.pop("abstract", ""), source_url=f"https://x.test/{N[0]}",
-                 published_date=utcnow() - timedelta(hours=hours), created_at=utcnow(), **k)
+                 published_date=utcnow() - timedelta(hours=hours), **k)
 
 
 # ── the rule ──────────────────────────────────────────────────────────────────
@@ -100,7 +101,8 @@ def test_direction_written_in_the_headline(title, want):
 
 def test_pair_headline_gives_opposite_signs():
     r = E.fx_signals("EUR/USD outlook: what next", {"EUR": (0.6, 0.3), "USD": (0.1, 0.1)})
-    assert r["EUR"]["score"] == -r["USD"]["score"] == 0.25
+    assert r["EUR"]["score"] == -r["USD"]["score"] == 0.6           # the first currency decides
+    assert E.title_pair("EURUSD slides") == ("EUR", "USD")
 
 
 def test_reading_against_the_headline_is_an_error():
@@ -165,14 +167,73 @@ def test_direction_needs_events_and_a_margin_without_zero():
     assert E.weighted([(0.9, 1), (-0.9, 1)] * 6)["label"] == "partagé"
 
 
+def test_sign_is_stated_only_when_the_interval_leaves_zero_out():
+    for vals in ([(0.5 + 0.1 * (i % 3), 1) for i in range(20)], [(0.3 if i % 3 else -0.5, 1) for i in range(20)]):
+        m = E.weighted(vals)
+        assert m["lo"] <= m["net"] <= m["hi"]
+        assert (m["sign"] != 0) == (m["lo"] > 0 or m["hi"] < 0)
+    assert m["sign"] == 0 and m["label"] == "partagé"
+
+
+def test_articles_of_one_story_or_one_outlet_are_not_independent():
+    vals = [(0.4, 1)] * 10 + [(-0.1, 1)] * 10
+    alone = E.weighted([(s, w, i, i) for i, (s, w) in enumerate(vals)])
+    story = E.weighted([(s, w, i // 4, i) for i, (s, w) in enumerate(vals)])
+    outlet = E.weighted([(s, w, i, i // 4) for i, (s, w) in enumerate(vals)])
+    assert alone["sign"] == 1 and story["err"] > alone["err"] and outlet["err"] > alone["err"]
+    assert E.weighted([(0.9, 1, i, "one outlet") for i in range(20)])["label"] == "trop peu"
+
+
+def test_student_quantile():
+    assert [round(E.t95(d), 2) for d in (5, 10, 30, 1000)] == [2.57, 2.23, 2.04, 1.96]
+
+
+def test_one_scale_for_every_article_keeps_the_sign():
+    reads = [{"importance": i % 100, "fx": {"USD": {"score": s}, "NZD": {"score": s / 2}}} for i in range(1, 200) for s in (0.6, -0.4)]
+    n = E.norm_constants(reads)
+    r = E.normalise({"importance": 80.0, "fx": {"USD": {"score": -0.6}, "NZD": {"score": 0.3}, "EUR": {"score": None, "label": "error"}}}, n)
+    assert r["fx"]["USD"]["z"] == pytest.approx(-r["fx"]["NZD"]["z"], abs=0.02) and r["fx"]["USD"]["z"] < 0
+    assert 75 <= r["pct"] <= 85 and "z" not in r["fx"]["EUR"]
+    assert "z" not in E.normalise({"importance": 80.0, "fx": {"USD": {"score": 1.0}}}, None)["fx"]["USD"]
+
+
+def test_extremes_mark_the_first_hour_of_an_episode():
+    def p(i, z, sign=None):
+        return {"t": i, "z": z, "net": z, "lo": 0, "hi": 0, "n": 9, "sign": (1 if z > 0 else -1) if sign is None and z else sign or 0}
+    s = [p(0, 1.5), p(1, 2.2), p(2, 2.8), p(3, 1.4), p(4, 2.1), p(5, 0.4), p(6, 2.3), p(7, -2.4), p(8, -2.5, sign=0)]
+    assert [(e["t"], e["dir"]) for e in E.extremes(s)] == [(1, 1), (6, 1), (7, -1)]
+    assert E.extremes([p(0, 3.0, sign=0), p(1, None and 0 or 0.0)]) == []          # sign not established: no mark
+
+
+def test_pulse_never_looks_ahead(db):
+    now = utcnow().replace(microsecond=0)
+    rows = []
+    for h in range(0, 24 * 16, 2):
+        t = now - timedelta(hours=h + 3)
+        rows.append(paper(f"Daily story {h}", source=f"S{h % 7}", created_at=t, hours=h + 3,
+                          news_read=read(USD=0.1 * ((h // 2) % 5 - 2))))
+    db.add_all(rows)
+    db.commit()
+    def usd(at):
+        return {z["zone"]: z for z in E.pulse(db, days=30, now=at)["zones"]}["USD"]
+    before = usd(now - timedelta(hours=30))
+    late = [paper(f"Shock {i}", source=f"T{i % 6}", hours=2, created_at=now - timedelta(hours=2),
+                  news_read={**read(USD=0.9), "themes": [{"theme": f"t{i % 9}", "p": 1.0}]}) for i in range(30)]
+    db.add_all(late)
+    db.commit()
+    assert usd(now - timedelta(hours=30)) == before                       # the past is not rewritten
+    z = usd(now)
+    assert z["extremes"] and z["extremes"][-1]["dir"] == 1 and z["extremes"][-1]["why"][0]["title"].startswith("Shock")
+    assert all(p["z"] is None for p in z["series"][:24 * 10])              # 10 days of past are needed
+
 def test_board_counts_copies_once_and_leaves_errors_out(db):
-    rows = [paper(f"Story number {i}", news_read=read(USD=-0.5)) for i in range(9)]
-    rows += [paper("Same story everywhere", source=f"S{i}", news_read=read(USD=0.9)) for i in range(5)]
+    rows = [paper(f"Story number {i}", source=f"M{i}", hours=1 + 5 * i, news_read=read(USD=-0.5)) for i in range(9)]
+    rows += [paper("Same story everywhere", source=f"S{i}", news_read=read(USD=0.3)) for i in range(5)]
     rows += [paper("Broken", news_read=read(status="erreur", USD=None))]
     db.add_all(rows)
     db.commit()
     z = {x["zone"]: x for x in E.zone_board(db)["zones"]}["USD"]
-    assert z["n"] == 10 and z["net"] == pytest.approx((0.9 - 9 * 0.5) / 10, abs=0.01) and z["label"] == "baisse"
+    assert z["n"] == 10 and z["net"] == pytest.approx(-0.39, abs=0.05) and z["label"] == "baisse"
     assert z["coverage"]["erreurs"] == 1 and z["errors"][0]["title"] == "Broken"
     assert z["up"][0]["media"] == 5 and len(z["down"]) == 4
     gbp = {x["zone"]: x for x in E.zone_board(db)["zones"]}["GBP"]

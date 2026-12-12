@@ -814,6 +814,12 @@ def get_news_zones(hours: float = Query(48, gt=0, le=24 * 7), db: Session = Depe
     return newsengine.zone_board(db, hours=hours)
 
 
+@app.get("/api/news/pulse")
+def get_news_pulse(days: float = Query(14, gt=0, le=45), db: Session = Depends(get_db)):
+    """Net of the last 24 hours, hour by hour, against its own past; extremes beyond 2 standard deviations."""
+    return newsengine.pulse(db, days=days)
+
+
 @app.get("/api/news/engine")
 def get_news_engine(days: float = Query(7, gt=0, le=30), db: Session = Depends(get_db)):
     """What was read and scored, score-tone errors, measures of the model."""

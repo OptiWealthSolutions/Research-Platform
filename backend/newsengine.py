@@ -22,7 +22,7 @@ THE RULE: a score and its tone always agree, otherwise it is an error.
      When they contradict each other the reading is an ERROR: no score, label
      `error`, left out of every average, counted and shown;
      So is a headline that writes the opposite move ("Euro falls"). In a headline about
-     one pair, both sides come from a single move, with opposite signs;
+     one pair, both sides come from the reading of its first currency, with opposite signs;
   3. `check()` raises ScoreToneMismatch on any contradictory pair, and an ORM
      listener applies it to every write of sentiment_score / sentiment_label.
 """
@@ -120,12 +120,13 @@ def against_title(sig: dict, written: int) -> dict:
 
 def fx_signals(title: str, raw: dict[str, tuple[float, float]]) -> dict[str, dict]:
     """Checked direction of each currency from its two heads (classifier, regression).
-    When the headline is about one pair, one side rises by what the other loses: the two
-    readings are merged into one move of the pair, so they can never contradict each other."""
+    When the headline is about one pair, one side rises by what the other loses. The move is the one
+    read for the first currency: on "AUD/USD rises" the embedding also says "USD up", so averaging
+    the two readings cancelled the signal (2 265 labelled headlines: correlation 0.63 with the first
+    currency alone, 0.41 with the average)."""
     raw, p = dict(raw), title_pair(title)
     if p and p[0] in raw and p[1] in raw:
-        mv = [(x - y) / 2 for x, y in zip(raw[p[0]], raw[p[1]])]
-        raw[p[0]], raw[p[1]] = tuple(mv), tuple(-v for v in mv)
+        raw[p[1]] = tuple(-v for v in raw[p[0]])
     return {c: against_title(signal(*v), written_direction(title, c)) for c, v in raw.items()}
 
 
@@ -174,10 +175,18 @@ def sentences_on(text: str, ccy: str, limit: int = SENT_CHARS) -> str:
     return out.strip()
 
 
+_GLUED = re.compile(r"\b(USD|EUR|GBP|JPY|CHF|AUD|CAD|NZD)(USD|EUR|GBP|JPY|CHF|AUD|CAD|NZD)\b")
+
+
+def slashed(t: str) -> str:
+    """EURUSD -> EUR/USD, so that a pair is recognised however it is written."""
+    return _GLUED.sub(r"\1/\2", t)
+
+
 def fx_text(p, ccy: str) -> str:
-    body = sentences_on(body_of(p)[:12000], ccy) or head_of(p)
+    body = slashed(sentences_on(body_of(p)[:12000], ccy) or head_of(p))
     return (f"Instruct: Does this financial news point to a stronger, weaker or unchanged {CCY_NAME[ccy]} ({ccy})?\n"
-            f"Query: {clean(p.title)}. {body}")
+            f"Query: {slashed(clean(p.title))}. {body}")
 
 
 def currencies(p) -> list[str]:
@@ -220,7 +229,7 @@ _VERSUS = re.compile(r"\b(?:against|versus|vs\.?)\s+(?:the\s+|a\s+)?(?:[a-z]+\s+
 
 def title_pair(title: str) -> Optional[tuple[str, str]]:
     """(base, quote) when the headline is about one pair: EUR/USD, or "euro ... against the US dollar"."""
-    t = clean(title)
+    t = slashed(clean(title))
     ps = {m.groups() for m in _PAIR.finditer(t)}
     if len(ps) == 1:
         a, b = (x.replace("CNH", "CNY") for x in ps.pop())
@@ -237,7 +246,7 @@ def title_pair(title: str) -> Optional[tuple[str, str]]:
 def written_direction(title: str, ccy: str) -> int:
     """+1 / -1 when the headline itself says the currency rises / falls ("Euro falls...",
     "EUR/USD drops" for both sides), else 0."""
-    t = clean(title)
+    t = slashed(clean(title))
     p = title_pair(t)
     if p and ccy in p:
         for m in _PAIR.finditer(t):
@@ -389,6 +398,7 @@ def read_texts(docs: list, *, embed: Callable = ollama_embed, db=None) -> list[d
                                                                        if s["label"] == "error"]
         r["status"], r["errors"] = ("erreur" if errs else "ok"), errs
         r["model"] = m.id
+        normalise(r, m.meta.get("norm"))
     return reads
 
 
@@ -462,26 +472,88 @@ def score_pending(db, *, days: float = 7, limit: Optional[int] = None, budget_se
 # aggregation
 # ---------------------------------------------------------------------------
 MIN_EVENTS = 8
-Z90 = 1.645
+MIN_BLOCKS = 4              # independent groups of articles needed before a sign is stated
+BLOCK_HOURS = 6             # same theme, same quarter of a day = one group
 
 
-def weighted(values: list[tuple[float, float]]) -> dict:
-    """Weighted mean of (score, weight) with its standard error; the direction is
-    stated only when the 90 % interval leaves zero out, on at least MIN_EVENTS events."""
+def t95(df: int) -> float:
+    """97.5 % quantile of Student's law (two-sided 95 % interval)."""
+    z = 1.959964
+    return (z + (z ** 3 + z) / 4 / df + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / 96 / df ** 2
+            + (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / 384 / df ** 3)
+
+
+def block(theme: Optional[str], when: datetime) -> tuple:
+    """Group of articles that may tell the same story: their errors are not independent."""
+    return theme, when.toordinal() * 24 // BLOCK_HOURS + when.hour // BLOCK_HOURS
+
+
+def weighted(values: list[tuple]) -> dict:
+    """Weighted mean of (score, weight[, group, source]) and its 95 % interval [lo ; hi]. Articles on
+    one story move together, and so do those of one outlet: the variance is clustered both ways
+    (groups + sources - articles, never under any of the three), with Student's quantile on the
+    smaller number of clusters. Checked on two random halves of the outlets, 2026-11-25 to 12-12:
+    their gap is covered 95.6 % of the time (77 % with the former independent 90 % margin).
+    `sign` is +1 or -1 only when the interval leaves zero out, on MIN_EVENTS articles and MIN_BLOCKS
+    clusters; otherwise 0: the sign is not established."""
     n = len(values)
     w = sum(x[1] for x in values)
     if not n or w <= 0:
-        return {"n": n, "net": None, "err": None, "label": "muet"}
-    net = sum(s * k for s, k in values) / w
-    var = sum((k / w) ** 2 * (s - net) ** 2 for s, k in values) * (n / (n - 1) if n > 1 else 1)
-    err = Z90 * math.sqrt(var)
-    if n < MIN_EVENTS:
+        return {"n": n, "net": None, "err": None, "lo": None, "hi": None, "sign": 0, "label": "muet"}
+    net = sum(x[0] * x[1] for x in values) / w
+    u = [(x[1] / w) * (x[0] - net) for x in values]
+
+    def between(pos: int) -> tuple[float, int]:
+        tot: dict = defaultdict(float)
+        for i, x in enumerate(values):
+            tot[x[pos] if len(x) > pos else i] += u[i]
+        k = len(tot)
+        return sum(v * v for v in tot.values()) * k / max(k - 1, 1), k
+
+    alone = sum(v * v for v in u) * n / max(n - 1, 1)
+    (vg, ng), (vs, ns) = between(2), between(3)
+    var, g = max(alone, vg, vs, vg + vs - alone), min(ng, ns)
+    err = t95(max(g - 1, 1)) * math.sqrt(var)
+    lo, hi = net - err, net + err
+    sign, lab = 0, "partagé"
+    if n < MIN_EVENTS or g < MIN_BLOCKS:
         lab = "trop peu"
-    elif abs(net) <= err:
-        lab = "partagé"
-    else:
+    elif lo > 0 or hi < 0:
+        sign = 1 if net > 0 else -1
         lab = "hausse" if net > 0 else "baisse"
-    return {"n": n, "net": round(net, 3), "err": round(err, 3), "label": lab}
+    return {"n": n, "net": round(net, 3), "err": round(err, 3), "lo": round(max(lo, -1.0), 3), "hi": round(min(hi, 1.0), 3),
+            "sign": sign, "label": lab}
+
+
+# ---------------------------------------------------------------------------
+# one scale for every article
+# ---------------------------------------------------------------------------
+def norm_constants(reads: list[dict]) -> dict:
+    """Fixed scale measured on a reference set of readings: per currency, the root mean square of
+    score x importance / 100; for the importance, its percentiles. No centring: it would change signs."""
+    by = defaultdict(list)
+    for r in reads:
+        for c, s in (r.get("fx") or {}).items():
+            if s.get("score") is not None:
+                by[c].append(s["score"] * r["importance"] / 100)
+    def rms(v):
+        return round(float(np.sqrt(np.mean(np.square(v)))), 4)
+    allv = [x for v in by.values() for x in v]
+    return {"fx": {c: rms(v if len(v) >= 50 else allv) for c, v in by.items()}, "n": {c: len(v) for c, v in by.items()},
+            "importance": [round(float(q), 1) for q in np.percentile([r["importance"] for r in reads], range(101))]}
+
+
+def normalise(read: dict, norm: Optional[dict]) -> dict:
+    """Adds `z` to each direction (score x importance in units of the usual article of that currency,
+    sign kept) and `pct` to the article (rank of its importance, 0-100)."""
+    if not norm:
+        return read
+    read["pct"] = int(np.searchsorted(norm["importance"], read["importance"], side="right") - 1) if read["importance"] else 0
+    read["pct"] = max(0, min(100, read["pct"]))
+    for c, s in read["fx"].items():
+        if s.get("score") is not None and norm["fx"].get(c):
+            s["z"] = round(s["score"] * read["importance"] / 100 / norm["fx"][c], 2)
+    return read
 
 
 def _key(t: str) -> str:
@@ -537,9 +609,10 @@ def zone_board(db, *, hours: float = 48, half_life: float = 24, history_days: in
             if s is None:
                 continue
             ok = s["label"] != "error"
-            if ok and s["score"] is not None:
-                daily[r.published_date.date()].append((s["score"], max(rd["importance"], 1.0)))
             th = rd["themes"][0]["theme"] if rd["themes"] else None
+            bl = block(th, r.published_date)
+            if ok and s["score"] is not None:
+                daily[r.published_date.date()].append((s["score"], max(rd["importance"], 1.0), bl, r.source))
             if r.published_date <= cut:
                 th_past[th] += 1
                 continue
@@ -552,19 +625,20 @@ def zone_board(db, *, hours: float = 48, half_life: float = 24, history_days: in
                 continue
             age = (now - r.published_date).total_seconds() / 3600
             w = max(rd["importance"], 1.0) * 0.5 ** (age / half_life)
-            cur.append((s["score"], w))
+            cur.append((s["score"], w, bl, r.source))
             if rd["risk"]["score"] is not None:
-                risk.append((rd["risk"]["score"], w))
+                risk.append((rd["risk"]["score"], w, bl, r.source))
             if s["label"] != "neutral":
                 top.append((abs(s["score"]) * w, {"id": r.id, "title": clean(r.title), "source": r.source,
                                                   "url": r.source_url, "published": iso_z(r.published_date),
-                                                  "score": s["score"], "label": s["label"],
+                                                  "score": s["score"], "label": s["label"], "z": s.get("z"),
                                                   "importance": rd["importance"], "basis": rd["basis"],
                                                   "media": len(g["media"])}))
         hist = []
         for d in sorted(daily):
             if d < now.date() and len(daily[d]) >= 5:
-                hist.append({"date": d.isoformat(), "net": weighted(daily[d])["net"], "n": len(daily[d])})
+                h = weighted(daily[d])
+                hist.append({"date": d.isoformat(), **{k: h[k] for k in ("net", "lo", "hi", "sign", "n")}})
         out = {"zone": c, **weighted(cur), "risk": weighted(risk), "coverage": dict(cov), "history": hist,
                "themes": _themes(th_now, th_past), "errors": wrong[:6],
                "up": [t for _, t in sorted(top, key=lambda x: -x[0]) if t["label"] == "positive"][:4],
@@ -584,11 +658,103 @@ def zone_board(db, *, hours: float = 48, half_life: float = 24, history_days: in
             "read": sum(1 for r in allr if r["basis"] == "texte"), "method": METHOD}
 
 
+PULSE_HOURS = 24
+PULSE_Z = 2.0
+PULSE_REARM = 1.0
+PULSE_PAST_DAYS = 10
+
+
+def extremes(series: list[dict], *, z: float = PULSE_Z, rearm: float = PULSE_REARM) -> list[dict]:
+    """First hour of each episode beyond z standard deviations; a new one needs a return under `rearm`."""
+    out, side = [], 0
+    for p in series:
+        if p["z"] is None:
+            continue
+        if side and p["z"] * side < rearm:
+            side = 0
+        now = 1 if p["z"] >= z else -1 if p["z"] <= -z else 0
+        if now and p["sign"] == now and now != side:
+            side = now
+            out.append({"t": p["t"], "dir": now, "z": p["z"], "net": p["net"], "lo": p["lo"], "hi": p["hi"], "n": p["n"]})
+    return out
+
+
+def pulse(db, *, days: float = 14, history_days: int = 45, step_hours: int = 1, now: Optional[datetime] = None) -> dict:
+    """Per currency, hour by hour: net of the last 24 hours with its interval, its distance to its own
+    past in standard deviations, and the extremes. Each point only uses what had been collected by then."""
+    now = now or utcnow()
+    start = now - timedelta(days=history_days)
+    rows = (db.query(Paper.title, Paper.source, Paper.published_date, Paper.created_at, Paper.news_read)
+            .filter(Paper.published_date > start, Paper.published_date <= now, Paper.news_read.isnot(None),
+                    or_(Paper.doc_kind.is_(None), Paper.doc_kind != "paper")).all())
+    # an article exists for us when it is collected; a late one (first collection of a feed) keeps its own date
+    rows = sorted(((max(r.published_date, r.created_at) if r.created_at and r.created_at - r.published_date < timedelta(hours=48)
+                    else r.published_date, r) for r in rows), key=lambda x: (x[0], x[1].title or ""))
+    seen, by, txt = set(), defaultdict(list), defaultdict(list)
+    for at, r in rows:
+        rd = r.news_read or {}
+        if rd.get("status") not in ("ok", "erreur") or at > now:
+            continue
+        k = (_key(r.title), r.published_date.date())
+        if k in seen:
+            continue
+        seen.add(k)
+        th = rd["themes"][0]["theme"] if rd["themes"] else None
+        for c, s in (rd.get("fx") or {}).items():
+            if s.get("score") is not None and c in CCY_NAME:
+                by[c].append((at, s["score"], max(rd["importance"], 1.0), block(th, r.published_date), r.source))
+                if s["label"] != "neutral":
+                    txt[c].append((at, s["score"] * max(rd["importance"], 1.0), clean(r.title), r.source))
+    first = min((v[0][0] for v in by.values()), default=now)
+    t0 = first.replace(minute=0, second=0, microsecond=0) + timedelta(hours=PULSE_HOURS + 1)
+    grid = []
+    while t0 <= now:
+        grid.append(t0)
+        t0 += timedelta(hours=step_hours)
+    if not grid or grid[-1] < now:
+        grid.append(now.replace(microsecond=0))
+    win, zones = timedelta(hours=PULSE_HOURS), []
+    need = PULSE_PAST_DAYS * 24 // step_hours
+    for c in CCY_NAME:
+        ev, pts, i, j = by[c], [], 0, 0
+        for t in grid:
+            while j < len(ev) and ev[j][0] <= t:
+                j += 1
+            while i < j and ev[i][0] <= t - win:
+                i += 1
+            m = weighted([x[1:] for x in ev[i:j]])
+            pts.append({"t": iso_z(t), "net": m["net"] if m["n"] >= MIN_EVENTS else None, "lo": m["lo"], "hi": m["hi"],
+                        "sign": m["sign"], "n": m["n"], "z": None})
+        lag = PULSE_HOURS // step_hours
+        for k, p in enumerate(pts):
+            past = [q["net"] for q in pts[:max(0, k - lag + 1)] if q["net"] is not None]
+            if p["net"] is not None and len(past) >= need:
+                sd = float(np.std(past, ddof=1))
+                if sd > 0:
+                    p["z"] = round((p["net"] - float(np.mean(past))) / sd, 2)
+        marks = extremes(pts)
+        for e in marks:                                    # the headlines that carry it
+            te = datetime.fromisoformat(e["t"].rstrip("Z"))
+            xs = sorted((x for x in txt[c] if te - win < x[0] <= te and x[1] * e["dir"] > 0), key=lambda x: -abs(x[1]))
+            e["why"] = [{"title": x[2], "source": x[3]} for x in xs[:3]]
+        keep = iso_z(now - timedelta(days=days))
+        zones.append({"zone": c, "now": pts[-1] if pts else None, "series": [p for p in pts if p["t"] >= keep],
+                      "extremes": [e for e in marks if e["t"] >= keep],
+                      "past_hours": sum(1 for p in pts[:-lag] if p["net"] is not None), "ready": any(p["z"] is not None for p in pts)})
+    return {"asof": iso_z(now), "since": iso_z(first), "window_hours": PULSE_HOURS, "threshold": PULSE_Z, "engine": ENGINE,
+            "model": get_model().id, "zones": zones, "method": METHOD["pulse"]}
+
+
 METHOD = {
     "score": "Lecture par Qwen3-Embedding (1024 d) et têtes linéaires apprises sur nos étiquettes ; aucun modèle génératif.",
     "direction": "Sens de la devise indiqué par l'article, lu sur les phrases du texte qui la nomment ; + = devise plus forte.",
     "net": "Moyenne des sens, poids = importance x 0,5^(âge / 24 h) ; une actualité recopiée compte une fois.",
-    "err": "Demi-intervalle à 90 %. Le sens n'est dit que si l'intervalle exclut zéro, sur 8 actualités au moins.",
+    "err": "Demi-intervalle de confiance à 95 %. Les articles d'un même sujet dans les mêmes 6 heures, ou d'un même média, "
+           "ne comptent pas comme des avis indépendants. Le signe n'est établi que si l'intervalle exclut zéro, sur 8 actualités, 4 sujets et 4 médias au moins.",
+    "z": "Article : sens x importance, en multiple de l'article habituel de la même devise (moyenne quadratique sur une période de référence fixe). "
+         "Signe conservé ; comparable d'une devise et d'un jour à l'autre.",
+    "pulse": "Net des 24 dernières heures contre ses propres valeurs passées (celles d'au moins 24 h plus tôt, 10 jours au moins), en écarts-types. "
+             "Extrême : 2 écarts-types ou plus, du même signe que le net, et signe établi.",
     "error": "Score et ton contradictoires : l'article est en erreur, hors de toute moyenne.",
     "themes": "Part de chaque sujet dans les actualités de la zone ; émergent = 1,5 fois sa part des jours précédents, 5 actualités au moins.",
     "attention": "Part de la devise dans les actualités de la fenêtre ÷ sa part des jours précédents ; > 1 = on en parle plus.",
