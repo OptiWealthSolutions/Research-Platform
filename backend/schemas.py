@@ -44,6 +44,8 @@ class PaperBase(BaseModel):
     content_depth: Optional[str] = None
     asset_impacts: List[dict] = []
     quant_taxonomy: dict = {}
+    text_access: Optional[str] = None          # full | paywall | abstract: what could be read
+    news_read: Optional[dict] = None           # backend/newsengine.py: importance, themes, risk, fx, status
 
     @field_validator(
         "country_tags", "thematic_tags", "keywords", "currency_pairs",

@@ -871,6 +871,14 @@ def _run(do_analyze=True, days=30, only=None):
             if keep(cfg["name"]):
                 total += scrape_articles(db, cfg, seen, seen_sigs)
         print(f"\n[=] ingestion complete: {total} new papers\n")
+        try:
+            # read first (no LLM), score after: an article is scored on its text, not its title
+            from backend import reader
+            rd = reader.read_pending(db, days=min(max(days, 3), 7), budget_seconds=600)
+            print(f"[=] reading: {rd['stats']} in {rd['seconds']} s")
+        except Exception as e:                       # a reading problem never loses the pass
+            db.rollback()
+            print(f"[!] reading failed: {type(e).__name__}: {e}")
         n = 0
         if do_analyze:
             print(f"[*] running EmbeddingProp analysis on papers <= {days} days old...")
@@ -884,6 +892,15 @@ def _run(do_analyze=True, days=30, only=None):
                 db.rollback()
                 print(f"[!] analysis skipped: embedder unreachable ({type(e).__name__}: {str(e)[:80]}); "
                       f"is Ollama running? curl -s http://127.0.0.1:11434/api/tags")
+        ns = {}
+        if do_analyze:
+            try:
+                from backend import newsengine
+                ns = newsengine.score_pending(db, days=max(days, 3), budget_seconds=600)
+                print(f"[=] news engine: {ns}")
+            except Exception as e:                   # embedder down: scored by the next pass
+                db.rollback()
+                print(f"[!] news engine skipped: {type(e).__name__}: {str(e)[:120]}")
         try:
             # catalogue vectors of the new articles now, not at the first /mcp/articles_catalog call
             from backend import artcatalog

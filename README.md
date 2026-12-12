@@ -2,13 +2,13 @@
 
 Aggregates macro/financial research from central banks, institutions and
 sell-side / retail sources (BIS, ECB, Fed, Bank of England, IMF, NBER, RePEc/NEP,
-Elsevier/SSRN), deduplicates and auto-tags it, then runs a **FinBERT** analysis
-layer (sentiment + key terms + summary) on every paper published in the last
-week — built for a retail trader's workflow.
+Elsevier/SSRN), deduplicates and auto-tags it, reads the free articles, then scores
+each one with the **news engine** (Qwen3 embeddings: importance, theme, risk tone,
+direction per currency; `MCP_DOCUMENTATION.md` §26) — built for a retail trader's workflow.
 
 ## Stack
 - **Backend**: FastAPI + SQLAlchemy + SQLite
-- **Analysis**: FinBERT (`ProsusAI/finbert`) sentiment, RAKE-style keyword
+- **Analysis**: news engine (`backend/newsengine.py`, `qwen3-embedding:0.6b` through Ollama), RAKE-style keyword
   extraction, extractive summarization, `fpdf2` PDF "compte rendu", `pypdf`
   full-text extraction
 - **Frontend**: static HTML + vanilla JS + Tailwind (CDN) — terminal theme
