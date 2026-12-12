@@ -32,8 +32,8 @@
             <span class="section-title">FLUX</span>
         </div>
 
-        <!-- INDICATEUR SENTIMENT DE MARCHÉ (EmbeddingProp · Track A News) -->
-        <section id="market-sentiment-strip" class="sentiment-strip"></section>
+        <!-- SENS DES DEVISES DANS LES NEWS (moteur Qwen3, /api/news/zones) -->
+        <section id="market-sentiment-strip" class="ne-strip"></section>
 
         <!-- BARRE DE FILTRES (pleine largeur, visible sur FEED uniquement) -->
         <div class="filter-bar" id="filter-bar">
@@ -59,7 +59,7 @@
                 <select id="sort-select" class="f-select"></select>
                 <button id="btn-export" class="f-btn">CSV</button>
                 <button id="btn-refresh" class="f-btn primary">SYNC</button>
-                <button id="btn-analyze" class="f-btn">EMBEDPROP</button>
+                <button id="btn-analyze" class="f-btn">NOTER</button>
                 <button id="btn-auto" class="f-btn primary">AUTO 30M</button>
             </div>
         </div>

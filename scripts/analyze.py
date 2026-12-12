@@ -33,7 +33,7 @@ def main():
                     analysis.analyze_paper(p)
                     db.commit()
                     done += 1
-                    print(f"    [+] {p.sentiment_label:>8} ({p.sentiment_score:+.2f})  {p.title[:70]}")
+                    print(f"    [+] {p.sentiment_label or '-':>8} ({p.sentiment_score or 0:+.2f})  {p.title[:70]}")
                 except Exception as e:
                     db.rollback()
                     print(f"    [!] {p.id}: {e}")

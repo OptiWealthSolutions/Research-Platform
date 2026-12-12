@@ -62,6 +62,11 @@ class Paper(Base):
     # --- Article brief (backend/articlebriefs.py): when it was last attempted ---
     brief_at = Column(DateTime, nullable=True)
 
+    # --- News engine (backend/newsengine.py): importance, themes, risk tone, direction per currency ---
+    news_read = Column(JSON, nullable=True)
+    news_model = Column(String, nullable=True)         # id of the trained model that produced it
+    news_scored_at = Column(DateTime, nullable=True)
+
 
 class MacroFact(Base):
     """A number stated in a paper (print, forecast, consensus, previous, rate
@@ -160,3 +165,28 @@ class PaperEmbedding(Base):
     text_hash = Column(String, nullable=False)
     vec = Column(LargeBinary, nullable=False)
     created_at = Column(DateTime, default=utcnow)
+
+
+class NewsVector(Base):
+    """Qwen vector of an article for the news engine (1024 d, float16): kind `doc`
+    (title + abstract + body) or a currency code (the question asked for it).
+    A retrained model rescores from these without embedding again."""
+    __tablename__ = "news_vectors"
+
+    paper_id = Column(String, primary_key=True)
+    kind = Column(String, primary_key=True)
+    text_hash = Column(String, nullable=False)
+    vec = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+
+
+class NewsLabel(Base):
+    """A correction made by the reader in the UI: it trains the next model."""
+    __tablename__ = "news_labels"
+
+    paper_id = Column(String, primary_key=True)
+    importance = Column(Float, nullable=True)           # 0..100
+    theme = Column(String, nullable=True)
+    risk = Column(Integer, nullable=True)               # -1 0 1
+    fx = Column(JSON, default={})                       # {"USD": -1 | 0 | 1}
+    updated_at = Column(DateTime, default=utcnow)

@@ -60,7 +60,7 @@ def _norm_pair(a, b):
 
 
 def _bias(text, sentiment_label):
-    """bullish | bearish | neutral, from explicit cues, EmbeddingProp as fallback."""
+    """bullish | bearish | neutral, from explicit cues, `sentiment_label` as fallback."""
     nb = len(_BULL.findall(text))
     ns = len(_BEAR.findall(text))
     if nb or ns:
@@ -82,7 +82,9 @@ def extract_calls(paper, *, max_pairs=2):
     """
     title = paper.title or ""
     text = f"{title} {paper.abstract or ''}"
-    bias = _bias(text, paper.sentiment_label)
+    # the tone of the news engine is risk appetite, not the direction of a currency: no fallback on it
+    engine = getattr(paper, "analysis_engine", None) or ""
+    bias = _bias(text, None if engine.startswith("horacle_news") else paper.sentiment_label)
 
     pairs = []
     seen = set()

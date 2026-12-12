@@ -114,6 +114,8 @@ def _infer_doc_kind(p) -> str:
 # (/mcp/get_board). A result is reused for SENTIMENT_TTL seconds while the data it reads has
 # not changed (newest analyzed_at / created_at): an analysis or an ingestion pass refreshes it.
 SENTIMENT_TTL = 60.0
+COLLECT_START = datetime(2026, 11, 25)      # first day of complete collection: older rows are sparse back-fill
+MIN_HISTORY_DAYS = 30
 _SENTIMENT_CACHE: Dict[tuple, tuple] = {}
 _SENTIMENT_LOCK = threading.Lock()
 
@@ -203,7 +205,19 @@ def _build_market_sentiment(
         lookback_days=lookback_days,
         half_life_hours=half_life_hours,
     )
-    return ind.model_dump()
+    out = ind.model_dump()
+    # risk tone, not a currency direction; a percentile means something only on days really collected
+    first = min((r.published_date for r in rows if r.published_date), default=None)
+    live = (now - max(first, COLLECT_START)).days if first else 0
+    out["tone"] = "risque"
+    out["collected_days"] = live
+    if live < MIN_HISTORY_DAYS:
+        out["calibration_status"] = "warming_up"
+        for d in [out, *out.get("zones", [])]:
+            for k in ("historical_percentile", "z_score"):
+                if k in d:
+                    d[k] = None
+    return out
 
 
 def brief(p, *, summary_chars: int = 400) -> dict:
@@ -257,6 +271,7 @@ def brief(p, *, summary_chars: int = 400) -> dict:
         "thematic_tags": p.thematic_tags or [],
         "asset_impacts": getattr(p, "asset_impacts", None) or [],
         "quant_taxonomy": getattr(p, "quant_taxonomy", None) or {},
+        "news_read": getattr(p, "news_read", None),
         "summary": (p.summary or p.abstract or "")[:summary_chars] or None,
         "source_url": p.source_url,
         "pdf_url": p.pdf_url,
@@ -459,6 +474,8 @@ CAPABILITIES = {c.name: c for c in [
           "end": {"type": "string", "format": "date-time", "description": "Window end, UTC (default now). Point-in-time cut on the articles' available_at."},
           "strict": {"type": "boolean", "description": "Also require the sheet to have been written by `end` (backtests)."},
           "max_groups": {"type": "integer", "description": "<= 200, default 60"}}),
+    _cap("news_zones", "Direction of each currency in the news (Qwen3 news engine): net with its 90 % error, risk tone, coverage (read / paywall), score-tone errors, articles that carry it, daily history.", {"hours": {"type": "number"}}),
+    _cap("news_engine", "News engine health: articles read, scored, in error, cross-validated measures of the model.", {"days": {"type": "number"}}),
     _cap("articles_catalog", "Every article of the last N hours (default 24), one line each, for an LLM to pick the 20-40 worth reading in full: ref, title, url, date, source / category, type (data, cb, policy, flows, supply, geo, opinion, market, research, company, other), zones, assets, text access (full / abstract / gated / unread) and length, macro relevance score 0-100 from Qwen embeddings with the 3 nearest themes, duplicate group. Sorted by score then date, duplicates adjacent. Then read the picks with paper_fulltext.",
          {"hours": {"type": "number", "description": "Window in hours, default 24, <= 168"},
           "format": {"type": "string", "enum": ["json", "csv"], "description": "csv: one short-column line per article, for an LLM"},
@@ -960,11 +977,38 @@ def mcp_article_brief(paper_id: str = Query(...), db: Session = Depends(get_db))
     return d
 
 
+@router.get("/mcp/news_zones")
+def mcp_news_zones(hours: float = Query(48, gt=0, le=24 * 7), db: Session = Depends(get_db)):
+    from . import newsengine
+    return newsengine.zone_board(db, hours=hours)
+
+
+@router.get("/mcp/news_engine")
+def mcp_news_engine(days: float = Query(7, gt=0, le=30), db: Session = Depends(get_db)):
+    from . import newsengine
+    return newsengine.health(db, days=days)
+
+
+@router.post("/mcp/news_score")
+def mcp_news_score(req: dict):
+    """Headlines of another project read by the same engine: {"items": [{title, text, source}]} (200 at most)."""
+    from . import newsengine
+    items = req.get("items")
+    if not isinstance(items, list) or not all(isinstance(x, dict) for x in items):
+        raise HTTPException(422, "items: liste d'objets {title, text, source}")
+    if len(items) > 200:
+        raise HTTPException(422, "200 titres au plus par appel")
+    try:
+        return {"model": newsengine.get_model().id, "reads": newsengine.read_texts(newsengine.docs_from_items(items))}
+    except Exception as e:
+        raise HTTPException(503, f"lecture indisponible : {type(e).__name__}")
+
+
 @router.get("/mcp/articles_catalog")
 def mcp_articles_catalog(hours: float = Query(24, gt=0, le=24 * 7), format: str = Query("json", pattern="^(json|csv)$"),
                          min_score: float = Query(0, ge=0, le=100), types: Optional[str] = None,
                          zone: Optional[str] = None, collapse: bool = False,
-                         limit: Optional[int] = Query(None, ge=1, le=2000), end: Optional[datetime] = None,
+                         limit: Optional[int] = Query(None, ge=1, le=6000), end: Optional[datetime] = None,
                          db: Session = Depends(get_db)):
     ts = [t.strip() for t in types.split(",") if t.strip()] if types else None
     if ts and any(t not in artcatalog.TYPE_HELP for t in ts):

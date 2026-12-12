@@ -1,6 +1,5 @@
-"""Per-paper analysis pipeline powered by EmbeddingProp (qwen3-embedding + LFM-3).
-
-FinBERT has been completely removed. Shared by the ingestion script, API, and MCP.
+"""Per-paper analysis pipeline: EmbeddingProp (semantic index, quant papers) and
+the news engine (backend/newsengine.py: importance, tone, direction per currency). Shared by the ingestion script, API, and MCP.
 """
 from datetime import timedelta
 import os
@@ -204,6 +203,8 @@ def analyze_paper(paper: Paper, use_llm: bool = False) -> dict:
         max_llm_calls=None,
         use_llm=use_llm,
     )
+    from . import newsengine
+    newsengine.apply(paper, newsengine.read_texts([paper])[0])
     return res[0] if res else {}
 
 
@@ -265,7 +266,7 @@ def analyze_recent(db, days: int = 30, limit: int | None = None, use_llm: bool =
                 for p in chunk:
                     print(
                         f"    [+] [{p.doc_kind or 'news'}:{p.analysis_tier or 'vec'}] "
-                        f"imp={p.impact_score or 0:.0f} {p.sentiment_label:>8} ({(p.sentiment_score or 0):+.2f}) {p.title[:65]}",
+                        f"{p.title[:65]}",
                         flush=True,
                     )
             except Exception as e:

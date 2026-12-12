@@ -39,7 +39,7 @@ below yet) — the paths below are the real routes.
 * **FX calls**: `bias` is INFERRED from cue words in title + abstract with FinBERT as fallback
   (`bias_inferred: true`); a single currency is mapped to its market pair (USD/JPY, EUR/USD) with
   the sign adjusted. It is not the desk's recommendation; no entry/stop levels (proprietary).
-* **FinBERT** `sentiment_*` (now EmbeddingProp): tone of the text, not a trading signal.
+* `sentiment_*`: risk tone from the news engine (§26), not a currency direction. `null` with label `error` when score and tone contradict each other.
 * **Ingestion**: one pass at a time (file lock `.ingest.lock`); `ingest_trigger` returns
   `skipped_locked` when a pass is running; last pass summary in `.ingest_status.json`
   (`status`).
@@ -412,7 +412,7 @@ One article's sheet: `text_access`, `chars_read`, `status` (`ok` `empty` `gated`
 
 Every article of the last N hours, one line each, so that an analysis LLM (Claude, Gemini) picks
 the 20-40 worth reading and then reads them with `paper_fulltext`. No LLM in the selection: the
-score comes from Qwen embeddings (`backend/artcatalog.py`).
+score comes from the news engine (`backend/newsengine.py`).
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -422,7 +422,7 @@ score comes from Qwen embeddings (`backend/artcatalog.py`).
 | `types` | string |  | comma-separated subset of the types below |
 | `zone` | string |  | keep articles naming this zone (USD EUR GBP JPY CHF CAD AUD NZD CNY…) |
 | `collapse` | boolean |  | one line per duplicate group (best score), other refs in `also` |
-| `limit` | integer |  | ≤ 2000, default all |
+| `limit` | integer |  | ≤ 6000, default all; `coverage.truncated` counts what was cut |
 | `end` | date-time |  | window end, UTC (default now); point-in-time cut on `available_at` |
 
 **CSV columns** (sorted by score then date; the members of a duplicate group are adjacent):
@@ -431,9 +431,9 @@ score comes from Qwen embeddings (`backend/artcatalog.py`).
 |---|---|
 | `rank` | position |
 | `ref` | `RP-xxxxxxxx`, give it to `paper_fulltext` |
-| `score` | macro relevance 0-100 (below) |
+| `score` | importance 0-100 (below) |
 | `type` | `data` release · `cb` central bank · `policy` fiscal / political / trade · `flows` risk, positioning · `supply` commodity supply · `geo` geopolitics · `opinion` signed view (bank / fund research, outlook, preview, price forecast) · `market` market move · `research` working paper · `company` single company · `other` |
-| `themes` | 3 nearest themes with their cosine, `inflation:0.71 growth:0.58 fx:0.52` |
+| `themes` | 3 most probable themes with their probability |
 | `zones` | currencies / countries / central banks named in title, abstract and start of text (+ zone of a central-bank source) |
 | `assets` | FX pairs, DXY, XAU/USD XAG/USD WTI BRENT NATGAS COPPER, SPX NDX DJI DE40 UK100 FR40 EU50 JP225 HK50 named in the same text |
 | `access` | `full` (text stored) · `abstract` (only the feed abstract exists) · `gated` (paywall: title + abstract) · `unread` (not fetched yet; `paper_fulltext` fetches it) |
@@ -447,16 +447,10 @@ JSON: `window`, `filters`, `coverage` (`articles`, `embedded`, `embed_seconds`, 
 `embed_error`, counts by `access` and `type`), `articles` (same fields plus `published`,
 `institution`, `raw`, `themes` with cosines), `method`.
 
-**Score.** Each article is embedded once (`qwen3-embedding:0.6b`, 256 d, the EmbeddingProp
-model) from `title. first 500 chars of abstract`; vectors are cached in `paper_embeddings` and
-filled after each ingestion (`scripts/articles_catalog.py`). Prototype sentences describe 15
-macro themes (inflation, growth, labour, central bank, rates, FX, energy, metals, trade, fiscal &
-politics, geopolitics, flows & risk, financial stability, housing, research) with a weight
-(0.75-1), three non-macro families (company, crypto, lifestyle) and one sentence per currency
-zone. `raw = best theme cosine × weight + 0.35 × best zone cosine − max(0, best non-macro cosine −
-best macro cosine)`; `score = 100 × clip((raw − 0.45) / 0.50)`. The bounds are fixed (calibrated
-on 2026-11-30), so a score means the same from day to day. Dataset listings (Eurostat "Dataset:
-updated structure") get 0. A ranking aid: the reading LLM decides.
+**Score.** `score` is the importance given by the news engine (below), `score_basis: "moteur"`. An
+article not read yet gets a stand-in (cosine to prototype sentences, `score_basis: "prototypes"`, another
+scale). `fx` gives the direction of each currency named, `read` the status and what was read. Dataset
+listings (Eurostat "Dataset: updated structure") get 0. A ranking aid: the reading LLM decides.
 
 **Duplicates.** Same title, or cosine to the group's *first* report ≥ 0.85 (≥ 0.60 when the two
 titles share a number such as `2.2%`, ≥ 0.75 when their article sheets share a group), within
@@ -467,6 +461,35 @@ titles share a number such as `2.2%`, ≥ 0.75 when their article sheets share a
 
 Example: `GET /mcp/articles_catalog?hours=24&format=csv`, then
 `GET /mcp/paper_fulltext?paper_id=RP-xxxxxxxx` for each pick.
+
+### 26. News engine: `GET /mcp/news_zones`, `GET /mcp/news_engine`, `POST /mcp/news_score`
+
+`backend/newsengine.py`. One reading per article, Qwen3 embeddings only (`qwen3-embedding:0.6b`,
+1024 d, frozen, Ollama), no generative model: importance 0-100, theme (18), risk tone, direction of
+each currency named. The currency question is asked on the sentences that name it. Reading comes
+first (`backend/reader.py`: text of the free articles, paywalls marked, never bypassed).
+
+**Rule: score and tone always agree, otherwise it is an error.** The label is derived from the score;
+the sign is read twice (classifier and regression); in a headline about one pair both sides come from
+one move with opposite signs; a headline that writes the opposite move counts as a contradiction. An
+error has no score, label `error`, is left out of every average and is counted. Writing a
+contradictory `sentiment_score` / `sentiment_label` raises `ScoreToneMismatch`.
+
+| Route | Answer |
+|---|---|
+| `news_zones?hours=48` | per currency: `net` ± `err` (90 %), `label` (hausse, baisse, partagé, trop peu), `risk`, `coverage` (texts read, extracts, paywalls), `up` / `down` (articles that carry it), `themes` (share against its own past), `attention`, `history` by day, `vs_past` (10 days at least), `errors` |
+| `news_engine?days=7` | articles read, scored, in error, measures of the model in cross-validation |
+| `news_score` | body `{"items": [{"title", "text", "source"}]}`, 200 at most: the same reading for another project (the Hub) |
+
+Also: `GET /api/papers/{id}/neighbours` (closest articles in our space), `POST /api/papers/{id}/label`
+(correction by the reader, weight 5 in the next training).
+
+**Training.** `scripts/train_news.py` prints the cross-validation, `--publish` writes
+`backend/newsengine_data/model.npz`. Labels: `newsengine_data/labels.json` (one annotator, title and
+start of abstract) and the corrections of `news_labels`. Measures of 2026-12-12 (827 articles, 903
+article-currency pairs): importance Spearman 0.86, mean error 9.7 points; theme 74 %; risk tone 73 %,
+wrong sign 2 %; currency 70 %, wrong sign 3.6 %; a stated direction is right 62 % of the time, 56 % on
+hard cases. The direction of one article is fragile: read the net of a zone with its error.
 
 ## Legacy aliases
 

@@ -148,26 +148,13 @@ class EmbeddingPropService:
         paper.analysis_engine = "embedding_prop_v3"
         paper.relevance_score = res.semantic_relevance_score
         paper.content_depth = res.content_depth
-        paper.impact_score = res.importance_score
-        paper.sentiment_score = res.overall_sentiment_score
-        paper.sentiment_label = _dir_to_db_label(res.overall_sentiment_label)
-        s = float(res.overall_sentiment_score)
-        pos_w = max(0.0, s)
-        neg_w = max(0.0, -s)
-        neu_w = max(0.0, 1.0 - abs(s))
-        tot_w = pos_w + neg_w + neu_w or 1.0
-        paper.sentiment_detail = {
-            "positive": round(pos_w / tot_w, 4),
-            "negative": round(neg_w / tot_w, 4),
-            "neutral": round(neu_w / tot_w, 4),
-        }
+        # importance, tone and directions come from backend/newsengine.py, the only scorer of news
         existing_summary = (paper.summary or "").strip()
         if res.analysis_tier == "vector_only" and existing_summary and not existing_summary.startswith(("LFM3 fallback", "[Vector-")):
             paper.summary = existing_summary
         else:
             paper.summary = res.summary
         paper.area = res.monetary_zones or fallback_area(paper)
-        paper.asset_impacts = [a.model_dump() for a in res.assets]
         paper.quant_taxonomy = {}
 
         # Derive FX pairs cleanly from extracted assets when available, else metadata helper.
@@ -182,7 +169,6 @@ class EmbeddingPropService:
             blob = f"{paper.title or ''} {res.summary or ''}"
             paper.keywords = nlp.extract_keywords(blob, top_n=8)
 
-        paper.interest_score = max(1, min(5, round(res.importance_score / 20.0)))
         paper.analyzed_at = utcnow()
         return {
             "doc_kind": "news",

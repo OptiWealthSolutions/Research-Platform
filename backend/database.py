@@ -74,6 +74,9 @@ def run_migrations():
         "macro_facts_at": "DATETIME",
         "text_access": "VARCHAR",
         "brief_at": "DATETIME",
+        "news_read": "JSON",
+        "news_model": "VARCHAR",
+        "news_scored_at": "DATETIME",
     }
     added = []
     with engine.begin() as conn:

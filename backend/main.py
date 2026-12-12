@@ -1,9 +1,9 @@
 from fastapi import FastAPI, Depends, HTTPException, Query, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
-from typing import List, Optional
+from typing import Dict, List, Optional
 from datetime import datetime, timedelta
 import os
 import time
@@ -15,6 +15,7 @@ from . import models, schemas, analysis, reports, fxcalls, pdfscrape, quant, mac
 from . import sources as catalog
 from . import search as search_mod
 from . import netguard
+from . import newsengine
 from . import events as events_mod
 from . import mcp as mcp_mod
 from .timeutil import utcnow
@@ -805,6 +806,52 @@ def set_paper_thesis(paper_id: str, req: ThesisUpdate, db: Session = Depends(get
     db.commit()
     db.refresh(paper)
     return paper
+
+
+@app.get("/api/news/zones")
+def get_news_zones(hours: float = Query(48, gt=0, le=24 * 7), db: Session = Depends(get_db)):
+    """Direction of each currency in the news, with its error (backend/newsengine.py)."""
+    return newsengine.zone_board(db, hours=hours)
+
+
+@app.get("/api/news/engine")
+def get_news_engine(days: float = Query(7, gt=0, le=30), db: Session = Depends(get_db)):
+    """What was read and scored, score-tone errors, measures of the model."""
+    return newsengine.health(db, days=days)
+
+
+@app.get("/api/papers/{paper_id}/neighbours")
+def get_neighbours(paper_id: str, k: int = Query(6, ge=1, le=20), db: Session = Depends(get_db)):
+    """Closest articles in the Qwen space and in ours."""
+    return {"articles": newsengine.neighbours(db, paper_id, k=k)}
+
+
+class NewsLabelIn(BaseModel):
+    importance: Optional[float] = Field(None, ge=0, le=100)
+    theme: Optional[str] = None
+    risk: Optional[int] = Field(None, ge=-1, le=1)
+    fx: Dict[str, int] = {}
+
+
+@app.post("/api/papers/{paper_id}/label")
+def post_label(paper_id: str, req: NewsLabelIn, db: Session = Depends(get_db)):
+    """A correction by the reader: kept apart from the reading, used by the next training (weight 5)."""
+    if db.get(models.Paper, paper_id) is None:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    if req.theme is not None and req.theme not in newsengine.get_model().themes:
+        raise HTTPException(status_code=422, detail="unknown theme")
+    if any(c not in newsengine.CCY_NAME or v not in (-1, 0, 1) for c, v in req.fx.items()):
+        raise HTTPException(status_code=422, detail="fx: {devise: -1 | 0 | 1}")
+    row = db.get(models.NewsLabel, paper_id) or models.NewsLabel(paper_id=paper_id, fx={})
+    for k in ("importance", "theme", "risk"):
+        if getattr(req, k) is not None:
+            setattr(row, k, getattr(req, k))
+    row.fx = {**(row.fx or {}), **req.fx}
+    row.updated_at = utcnow()
+    db.add(row)
+    db.commit()
+    return {"paper_id": paper_id, "importance": row.importance, "theme": row.theme, "risk": row.risk, "fx": row.fx,
+            "labels": db.query(models.NewsLabel).count()}
 
 
 @app.post("/api/papers/{paper_id}/analyze", response_model=schemas.PaperResponse)

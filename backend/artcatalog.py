@@ -6,24 +6,11 @@ source and category, a type, the zones and assets named, what text can be
 read, a macro relevance score and the nearest themes, and the articles that
 report the same event. The LLM then reads its picks with `paper_fulltext`.
 
-Score (no LLM; Qwen embeddings, `qwen3-embedding:0.6b` 256 d, the model of the
-EmbeddingProp layer):
-
-* each article is embedded once from `title. first 500 chars of abstract (or of
-  the text read)`; vectors are cached in `paper_embeddings`;
-* THEMES holds a few short prototype sentences per macro theme (inflation,
-  growth, labour, central banks, rates, FX, energy, metals, trade, fiscal and
-  politics, geopolitics, flows and risk, financial stability, housing,
-  research) and per non-macro family (company news, crypto, consumer /
-  lifestyle). A theme's similarity is the best cosine over its prototypes;
-* ZONES holds one prototype per currency zone (economy, central bank,
-  currency, bond market of that zone);
-* raw = best macro theme similarity x theme weight
-        + ZONE_WEIGHT x best zone similarity
-        - NOISE_PENALTY x max(0, best non-macro similarity - best macro similarity);
-* score = 100 x clip((raw - SCORE_LO) / (SCORE_HI - SCORE_LO), 0, 1).
-  SCORE_LO / SCORE_HI are fixed (calibrated on the 24 h of 2026-11-30), so a
-  score means the same thing from one day to the next.
+Score: the importance of the news engine (backend/newsengine.py), the only scorer
+of the platform. For an article it has not read yet, a stand-in: cosine of the
+256 d vector to the prototype sentences THEMES and ZONE_PROTOS (score_of), marked
+score_basis = prototypes. The same cached vectors (`paper_embeddings`) group the
+duplicates.
 
 Type: the source category first (central bank -> cb, bank / fund research ->
 opinion, academic -> research), then opinion words of the title (outlook,
@@ -620,6 +607,15 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
             top = tops[0][0]
             if is_listing_noise(p):            # dataset listings, not articles
                 score = 0.0
+        # the news engine is the only scorer: the prototypes above stand in only
+        # for an article it has not read yet (score_basis says which)
+        rd = p.news_read if isinstance(p.news_read, dict) else None
+        basis = "prototypes" if score is not None else None
+        if rd:
+            score, basis, raw = float(rd["importance"]), "moteur", None
+            if rd["themes"]:
+                tops = [(t["theme"], t["p"]) for t in rd["themes"]]
+                top = tops[0][0]
         acc, chars = accs[p.id] = access_of(p)
         meta = srcs.META.get(p.source) or {}
         rows.append({
@@ -632,8 +628,12 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
             "score": round(score, 1) if score is not None else None,
             "raw": round(raw, 4) if raw is not None else None,
             "themes": [{"theme": t, "sim": round(s, 3)} for t, s in tops],
+            "score_basis": basis,
             "sentiment": (round(float(p.sentiment_score), 3) if p.sentiment_score is not None else None),
             "sentiment_label": p.sentiment_label,
+            "fx": {c: {k: s.get(k) for k in ("score", "label", "error") if k in s}
+                   for c, s in ((rd or {}).get("fx") or {}).items()},
+            "read": {"status": rd["status"], "basis": rd["basis"], "errors": rd["errors"]} if rd else None,
         })
     with one_blas_thread():
         group_duplicates(rows, vecs, brief_groups)
@@ -679,7 +679,10 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
 
     cov = {"articles": len(papers), "listed": total, "embedded": sum(1 for p, _ in papers if p.id in vecs),
            "embed_seconds": embed_seconds, "embed_model": model, "embed_error": embed_error,
-           "access": {}, "type": by_type, "groups": n_groups}
+           "access": {}, "type": by_type, "groups": n_groups,
+           "scored": sum(1 for p, _ in papers if isinstance(p.news_read, dict)),
+           "errors": sum(1 for p, _ in papers if isinstance(p.news_read, dict) and p.news_read["status"] == "erreur"),
+           "total": total, "truncated": max(0, total - len(rows))}
     for p, _ in papers:
         a, _c = accs[p.id]
         cov["access"][a] = cov["access"].get(a, 0) + 1
@@ -689,15 +692,15 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
 
 
 METHOD = {
-    "score": ("Qwen embedding (qwen3-embedding:0.6b, 256 d) of 'title. first 500 chars of abstract'; cosine to "
-              "prototype sentences per macro theme and per currency zone. raw = best theme cosine x theme weight "
-              f"+ {ZONE_WEIGHT} x best zone cosine - {NOISE_PENALTY} x max(0, best non-macro cosine (company, crypto, "
-              f"lifestyle) - best macro cosine); score = 100 x clip((raw - {SCORE_LO}) / ({SCORE_HI} - {SCORE_LO})). "
+    "score": ("importance 0-100 of the news engine (backend/newsengine.py): Qwen3-Embedding 1024 d of title, abstract "
+              "and body, linear head learnt on labelled articles (mean error about 10 points). score_basis = moteur; "
+              "prototypes = not read yet, cosine to theme sentences, another scale. "
               "A ranking aid, not a judgement: the reading LLM decides."),
-    "themes": "the 3 nearest themes with their cosine (company / crypto / lifestyle are non-macro families)",
-    "sentiment": ("directional sentiment of the article as stored by the analysis engine (embedding_prop Track A, "
-                  "-1..+1; research papers are forced to 0 / neutral). Raw per-article value, skewed negative on "
-                  "news wording: compare zones with GET /api/market-sentiment (percentile against 90 days)."),
+    "themes": "the 3 most probable themes with their probability (company / crypto / lifestyle are non-macro families)",
+    "sentiment": ("risk tone of the article, -1..+1 (positive = risk appetite), NOT the direction of a currency: see fx. "
+                  "null with sentiment_label = error when score and tone contradict each other."),
+    "fx": "direction of each currency named, -1..+1 (positive = stronger currency); label error = contradictory readings",
+    "read": "status ok | erreur | dataset, basis texte | chapo | titre (what was read)",
     "type": TYPE_HELP,
     "access": {"full": "full text stored (paper_fulltext returns it)",
                "abstract": "only the feed abstract could be read",

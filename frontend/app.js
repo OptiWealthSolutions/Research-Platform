@@ -106,10 +106,11 @@ const FILTERS = {
     },
     sentiment: {
         opts: [
-            ['', 'ALL SENT'],
-            ['positive', 'BULLISH'],
-            ['neutral', 'NEUTRAL'],
-            ['negative', 'BEARISH'],
+            ['', 'TON DU RISQUE'],
+            ['positive', 'FAVORABLE'],
+            ['neutral', 'NEUTRE'],
+            ['negative', 'DÉFAVORABLE'],
+            ['error', 'ERREUR'],
         ],
         def: '',
     },
@@ -118,8 +119,8 @@ const FILTERS = {
 const SORT_OPTIONS = [
     ['published_date', 'Date'],
     ['interest_score', 'Interest'],
-    ['impact_score', 'Impact'],
-    ['sentiment_score', 'Score'],
+    ['impact_score', 'Importance'],
+    ['sentiment_score', 'Ton du risque'],
     ['sentiment_abs', 'Conviction'],
     ['source', 'Source A-Z'],
     ['title', 'Title A-Z'],
@@ -234,23 +235,66 @@ function blocOf(p) {
     return 'GLB';
 }
 
-function sentimentChip(p) {
-    const lbl = p.sentiment_label;
-    if (!lbl) return '';
-    const dotCls = lbl === 'positive' ? 'pos' : lbl === 'negative' ? 'neg' : 'neu';
-    const sentScore = p.sentiment_score != null
-        ? `${p.sentiment_score >= 0 ? '+' : ''}${Number(p.sentiment_score).toFixed(2)}`
-        : '';
-    const cls = lbl === 'positive' ? 'pos-pill' : lbl === 'negative' ? 'neg-pill' : 'neu-pill';
-    const label = lbl === 'positive' ? 'BULLISH' : lbl === 'negative' ? 'BEARISH' : 'NEUTRAL';
-    return `<span class="pill ${cls}">${label} ${sentScore}</span>`;
+/* ---------- LECTURE DU MOTEUR (Qwen3) ----------
+   Le ton se déduit du score. Deux lectures contradictoires = erreur affichée, sans chiffre, hors de tout calcul. */
+const THEME_FR = {
+    inflation: 'Inflation', growth: 'Croissance', labour: 'Emploi', central_bank: 'Banque centrale', rates: 'Taux', fx: 'Change',
+    energy: 'Énergie', metals: 'Métaux', trade: 'Commerce', fiscal_politics: 'Budget et politique', geopolitics: 'Géopolitique',
+    flows_risk: 'Flux et risque', financial_stability: 'Stabilité financière', housing: 'Immobilier', research: 'Recherche',
+    company: 'Entreprises', crypto: 'Crypto', lifestyle: 'Divers',
+};
+const themeFr = (t) => THEME_FR[t] || String(t || '').replace(/_/g, ' ');
+const BASIS_FR = { texte: 'Texte lu', chapo: 'Extrait lu', titre: 'Titre seul' };
+const signed = (v, d = 2) => {
+    if (v == null) return 'n/d';
+    const t = Math.abs(v).toFixed(d);
+    return `${Number(t) === 0 ? '' : v > 0 ? '+' : '\u2212'}${t}`;
+};
+const toneCls = (lbl) => (lbl === 'positive' ? 'up' : lbl === 'negative' ? 'down' : lbl === 'error' ? 'err' : '');
+const toneArrow = (lbl) => (lbl === 'positive' ? '\u25B2' : lbl === 'negative' ? '\u25BC' : '=');
+
+function basisOf(p) {
+    const rd = p.news_read;
+    if (!rd) return 'Pas encore lu';
+    if (rd.basis === 'texte') return BASIS_FR.texte;
+    return p.text_access === 'paywall' ? 'Paywall, extrait seul' : (BASIS_FR[rd.basis] || rd.basis);
 }
 
 function impactChip(p) {
-    const impVal = p.impact_score != null ? Number(p.impact_score) : null;
-    if (impVal == null) return '';
-    const impCls = impVal >= 70 ? 'impact-high' : impVal >= 45 ? 'impact-med' : 'impact-low';
-    return `<span class="impact-chip ${impCls}">Impact: ${impVal.toFixed(0)}</span>`;
+    const v = p.impact_score != null ? Number(p.impact_score) : null;
+    if (v == null) return '';
+    return `<span class="ne-chip ne-imp${v >= 70 ? ' hi' : ''}" title="Importance pour la macro et le change, 0 à 100">${v.toFixed(0)}</span>`;
+}
+
+// sens de chaque devise citée, puis ton du risque ; les lectures sans sens net ne prennent pas de place
+function readChips(p) {
+    const rd = p.news_read;
+    if (!rd || rd.status === 'dataset') return '';
+    const fx = Object.entries(rd.fx || {}).filter(([, s]) => s.label !== 'neutral').map(([c, s]) =>
+        s.label === 'error'
+            ? `<span class="ne-chip err" title="${esc(s.error || 'lecture contradictoire')}">${esc(c)} erreur</span>`
+            : `<span class="ne-chip ${toneCls(s.label)}" title="${esc(c)} ${signed(s.score)} : devise plus ${s.score > 0 ? 'forte' : 'faible'}">${toneArrow(s.label)} ${esc(c)}</span>`);
+    const r = rd.risk || {};
+    if (r.label === 'error') fx.push(`<span class="ne-chip err" title="${esc(r.error || '')}">Risque erreur</span>`);
+    else if (r.label === 'positive' || r.label === 'negative') fx.push(`<span class="ne-chip ${toneCls(r.label)}" title="Ton du risque ${signed(r.score)}">Risque ${signed(r.score, 1)}</span>`);
+    const th = rd.themes && rd.themes[0];
+    return `${th ? `<span class="ne-chip">${esc(themeFr(th.theme))}</span>` : ''}${fx.join('')}<span class="ne-basis${rd.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span>`;
+}
+
+function sentimentChip(p) {
+    if (p.news_read) return readChips(p);
+    const lbl = p.sentiment_label;
+    if (!lbl) return '';
+    if (lbl === 'error' || p.sentiment_score == null) return '<span class="ne-chip err">Erreur de lecture</span>';
+    return `<span class="ne-chip ${toneCls(lbl)}" title="Ton du texte">Ton ${signed(Number(p.sentiment_score))}</span>`;
+}
+
+// barre -1 à +1 : intervalle à 90 %, repère au net, filet central à zéro
+function ciBar(net, err, cls) {
+    if (net == null) return '<span class="ne-ci"></span>';
+    const x = (v) => ((Math.max(-1, Math.min(1, v)) + 1) * 50).toFixed(1);
+    const lo = x(net - (err || 0)), hi = x(net + (err || 0));
+    return `<span class="ne-ci ${cls}"><i style="left:${lo}%;width:${(hi - lo).toFixed(1)}%"></i><b style="left:${x(net)}%"></b></span>`;
 }
 
 function pairsHtml(p) {
@@ -303,17 +347,6 @@ function listCard(p) {
     const activeCls = p.id === state.selectedId ? ' active' : '';
     const lbl = p.sentiment_label;
     const dotCls = lbl === 'positive' ? 'pos' : lbl === 'negative' ? 'neg' : 'neu';
-    const sentScore = p.sentiment_score != null
-        ? `${p.sentiment_score >= 0 ? '+' : ''}${Number(p.sentiment_score).toFixed(2)}`
-        : '';
-    const sentChip = lbl
-        ? `<span class="pill ${dotCls === 'pos' ? 'pos-pill' : dotCls === 'neg' ? 'neg-pill' : 'neu-pill'}">${lbl === 'positive' ? 'BULLISH' : lbl === 'negative' ? 'BEARISH' : 'NEUTRAL'} ${sentScore}</span>`
-        : '';
-    const impVal = p.impact_score != null ? Number(p.impact_score) : null;
-    const impCls = impVal >= 70 ? 'impact-high' : impVal >= 45 ? 'impact-med' : 'impact-low';
-    const impChip = impVal != null
-        ? `<span class="impact-chip ${impCls}">Impact: ${impVal.toFixed(0)}</span>`
-        : '';
     const pairs = (p.currency_pairs || []).slice(0, 3).map(fx => `<span class="pair-chip">${esc(fx)}</span>`).join('');
     const thesisBadge = p.thesis ? `<span class="pill pos-pill" title="These liee">${esc(p.thesis)}</span>` : '';
     const savedTag = state.saved.has(p.id) ? '[SAVED] ' : '';
@@ -328,8 +361,8 @@ function listCard(p) {
             ${desc ? `<div class="card-desc">${esc(desc)}</div>` : ''}
             <div class="card-meta">
                 <span>${esc(displayDate)}</span>
-                ${impChip}
-                ${sentChip}
+                ${impactChip(p)}
+                ${sentimentChip(p)}
                 ${pairs}
                 ${thesisBadge}
             </div>
@@ -553,56 +586,82 @@ async function loadStats() {
     } catch (e) { /* silent */ }
 }
 
+const ZONE_CLS = { hausse: 'up', baisse: 'down' };
+const REGION_OF = {
+    USD: 'US', EUR: 'EU', GBP: 'UK', JPY: 'Japan', CNY: 'China', CHF: 'Switzerland', CAD: 'Canada', AUD: 'Australia', NZD: 'New Zealand',
+};
+let zoneOpen = null;
+
+/* Sens de chaque devise dans les news (48 h) : net, marge à 90 %, ce qui a été lu, ce qui est en erreur. */
 async function loadMarketSentiment() {
     const strip = $('market-sentiment-strip');
     if (!strip) return;
-    const rawH = ($('filter-horizon') && $('filter-horizon').value) || '7';
-    const days = Math.min(90, Math.max(1, parseInt(rawH, 10) || 7));
     try {
-        const ms = await (await fetch(`${API}/market-sentiment?days=${days}&lookback_days=90`)).json();
-        const regCls = (ms.regime === 'BULLISH' || ms.regime === 'EXTREME_GREED')
-            ? 'up'
-            : (ms.regime === 'BEARISH' || ms.regime === 'EXTREME_FEAR') ? 'down' : '';
-        const pctTxt = ms.historical_percentile != null ? `${ms.historical_percentile.toFixed(0)}e pct (90j)` : 'calibration…';
-        const zTxt = ms.z_score != null ? `z ${ms.z_score >= 0 ? '+' : ''}${ms.z_score.toFixed(2)}` : '';
-        const activeRegion = $('filter-region') ? $('filter-region').value : '';
-        const regionByZone = {
-            USD: 'US', EUR: 'EU', GBP: 'UK', JPY: 'Japan',
-            CNY: 'China', CHF: 'Switzerland', CAD: 'Canada', AUD: 'Australia', NZD: 'New Zealand', GLB: 'Global',
-        };
-        const zoneChips = (ms.zones || [])
-            .filter(z => z.doc_count > 0)
-            .slice(0, 7)
-            .map(z => {
-                const reg = regionByZone[z.zone] || '';
-                const zCls = z.raw_score > 0.05 ? 'ms-z-up' : z.raw_score < -0.05 ? 'ms-z-down' : '';
-                const zPct = z.historical_percentile != null ? ` · ${z.historical_percentile.toFixed(0)}%` : '';
-                return `<button class="ms-zone-chip ${reg === activeRegion ? 'active' : ''}" data-region="${esc(reg)}" title="Rang #${z.relative_rank} · ${z.regime} · ${z.doc_count} news">
-                    <span>#${z.relative_rank} ${esc(z.zone)}</span>
-                    <span class="${zCls}">${z.normalized_0_100.toFixed(0)}</span>
-                    <span class="ms-meta">${z.doc_count}${zPct}</span>
-                </button>`;
-            }).join('');
+        const r = await fetch(`${API}/news/zones?hours=48`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        renderZones(strip, await r.json());
+    } catch (e) {
+        strip.innerHTML = `<div class="ne-foot err">Sens des devises indisponible : ${esc(e.message)}</div>`;
+    }
+}
 
-        strip.innerHTML = `
-            <div class="ms-global">
-                <span class="ms-title">MARKET SENTIMENT (NEWS)</span>
-                <span class="ms-score ${regCls === 'up' ? 'ms-z-up' : regCls === 'down' ? 'ms-z-down' : ''}">${ms.normalized_0_100.toFixed(1)} / 100</span>
-                <span class="ms-regime ${regCls}">${esc(ms.regime)}</span>
-                <span class="ms-meta">${esc(pctTxt)} ${zTxt ? `· ${esc(zTxt)}` : ''} · ${ms.doc_count} news (${ms.window_days}j)</span>
-            </div>
-            <div class="ms-zones">${zoneChips}</div>
-        `;
-        strip.querySelectorAll('.ms-zone-chip').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const sel = $('filter-region');
-                if (!sel || !btn.dataset.region) return;
-                sel.value = (sel.value === btn.dataset.region) ? '' : btn.dataset.region;
-                loadPapers();
-                loadMarketSentiment();
-            });
+function renderZones(strip, b) {
+    const pc = (n) => (b.events ? `${Math.round(100 * n / b.events)} %` : 'n/d');
+    strip.innerHTML = `
+        <div class="ne-zones">${b.zones.map(z => `
+            <button class="ne-zone${zoneOpen === z.zone ? ' on' : ''}" data-z="${esc(z.zone)}">
+                <span class="k"><b>${esc(z.zone)}</b><em>${z.n}</em></span>
+                <span class="v ${ZONE_CLS[z.label] || ''}">${signed(z.net)}</span>
+                ${ciBar(z.net, z.err, ZONE_CLS[z.label] || '')}
+                <span class="s">${esc(z.label)}${(z.coverage || {}).erreurs ? ` · <span class="err">${z.coverage.erreurs} err</span>` : ''}</span>
+            </button>`).join('')}</div>
+        <div class="ne-foot"><b>Sens des devises dans les news, 48 h</b><span>${b.events} actualités</span>
+            <span>${pc(b.read)} lues sur le texte entier</span>
+            <span class="${b.errors ? 'err' : ''}">${b.errors} en erreur, hors calcul</span><span>marge à 90 %</span></div>
+        <div id="ne-zone-detail"></div>`;
+    const open = () => {
+        const z = b.zones.find(x => x.zone === zoneOpen), el = $('ne-zone-detail');
+        strip.querySelectorAll('.ne-zone').forEach(x => x.classList.toggle('on', x.dataset.z === zoneOpen));
+        el.innerHTML = z ? zoneDetail(z, b) : '';
+        const f = el.querySelector('[data-region]');
+        if (f) f.addEventListener('click', () => {
+            const sel = $('filter-region');
+            if (!sel) return;
+            sel.value = sel.value === f.dataset.region ? '' : f.dataset.region;
+            loadPapers();
         });
-    } catch (e) { /* optional */ }
+    };
+    strip.querySelectorAll('.ne-zone').forEach(btn => btn.addEventListener('click', () => {
+        zoneOpen = zoneOpen === btn.dataset.z ? null : btn.dataset.z;
+        open();
+    }));
+    open();
+}
+
+function zoneDetail(z, b) {
+    const c = z.coverage || {}, rk = z.risk || {};
+    const list = (xs) => (xs && xs.length ? xs.map(t => `<li><span class="${toneCls(t.label)}">${signed(t.score)}</span>
+        <div><a href="${esc(/^https?:/i.test(t.url || '') ? t.url : '#')}" target="_blank" rel="noopener">${esc(t.title)}</a>
+        <em>${esc(t.source)} · ${esc(fmtDateTime(t.published))} · importance ${Math.round(t.importance)} · ${esc(BASIS_FR[t.basis] || t.basis)}${t.media > 1 ? ` · ${t.media} médias` : ''}</em></div></li>`).join('')
+        : '<li class="none">Aucune actualité lue dans ce sens.</li>');
+    const h = z.history || [], max = Math.max(0.1, ...h.map(d => Math.abs(d.net)));
+    const th = (z.themes || []).map(t => `<li><span>${esc(themeFr(t.theme))}${t.emerging ? ' <span class="err">émergent</span>' : ''}</span>
+        <span>${Math.round(t.share)} %${t.past != null ? ` <em>contre ${Math.round(t.past)} %</em>` : ''}</span></li>`).join('');
+    return `<div class="ne-detail">
+        <div><h4>${esc(z.zone)} plus forte</h4><ul class="ne-arts">${list(z.up)}</ul></div>
+        <div><h4>${esc(z.zone)} plus faible</h4><ul class="ne-arts">${list(z.down)}</ul></div>
+        <div><h4>Mesure</h4><ul class="ne-facts">
+            <li><span>Net</span><span>${signed(z.net)} <em>± ${z.err != null ? z.err.toFixed(2) : 'n/d'}</em></span></li>
+            <li><span>Contre la médiane passée</span><span>${z.vs_past != null ? signed(z.vs_past) : `n/d <em>${z.days || 0} jours sur 10</em>`}</span></li>
+            <li><span>Attention</span><span>${z.attention != null ? `×${z.attention.toFixed(2)}` : 'n/d'}</span></li>
+            <li><span>Ton du risque</span><span>${signed(rk.net)} <em>± ${rk.err != null ? rk.err.toFixed(2) : 'n/d'}</em></span></li>
+            <li><span>Textes lus · extraits · paywall</span><span>${c.lus || 0} · ${c.extrait || 0} · ${c.paywall || 0}</span></li></ul>
+            <h4>Jour par jour</h4><div class="ne-hist">${h.map(d => `<span title="${esc(d.date)} : ${signed(d.net)} sur ${d.n}"><i class="${d.net >= 0 ? 'up' : 'down'}" style="height:${(Math.abs(d.net) / max * 50).toFixed(1)}%"></i></span>`).join('')}</div></div>
+        <div><h4>Sujets</h4><ul class="ne-facts">${th || '<li class="none">n/d</li>'}</ul>
+            ${(z.errors || []).length ? `<h4>En erreur</h4><ul class="ne-arts">${z.errors.map(e => `<li class="wide"><div>${esc(e.title)}<em class="err">${esc(e.error || '')}</em></div></li>`).join('')}</ul>` : ''}
+            <button class="f-btn" data-region="${esc(REGION_OF[z.zone] || '')}">Filtrer le flux</button></div>
+        <details class="ne-method"><summary>Méthode</summary><ul>${Object.values(b.method || {}).map(m => `<li>${esc(m)}</li>`).join('')}</ul></details>
+    </div>`;
 }
 
 async function loadBoard() {
@@ -698,9 +757,9 @@ async function runEmbeddingProp() {
     const btn = $('btn-analyze');
     if (btn) {
         btn.classList.add('busy');
-        btn.textContent = 'SCORING...';
+        btn.textContent = 'LECTURE...';
     }
-    setStatus('EMBEDPROP', 'text-brand-amber');
+    setStatus('LECTURE', 'text-brand-amber');
     try {
         await fetch(`${API}/analyze?days=30`, { method: 'POST' });
         await waitForIngestDone();
@@ -710,7 +769,7 @@ async function runEmbeddingProp() {
     } finally {
         if (btn) {
             btn.classList.remove('busy');
-            btn.textContent = 'EMBEDPROP';
+            btn.textContent = 'NOTER';
         }
     }
 }
@@ -798,6 +857,49 @@ function selectPaper(id) {
     renderPreview(id);
 }
 
+/* Aperçu : ce que le moteur a lu, la correction (elle sert au prochain entraînement), les articles proches. */
+function readingHtml(p) {
+    const rd = p.news_read;
+    if (!rd) return '';
+    if (rd.status === 'dataset') return '<div class="section-label">LECTURE DU MOTEUR</div><p class="ne-note">Mise à jour statistique : ni score ni ton.</p>';
+    const row = (key, name, s) => `<li data-k="${key}"><span class="n">${esc(name)}</span>
+        ${s.label === 'error' ? `<span class="err msg">${esc(s.error || 'lecture contradictoire')}</span><span class="err">erreur</span>`
+            : `${ciBar(s.score, 0, toneCls(s.label))}<span class="${toneCls(s.label)}">${signed(s.score)}</span>`}
+        <span class="fix">${[[-1, '\u25BC'], [0, '='], [1, '\u25B2']].map(([v, t]) => `<button data-v="${v}" title="Corriger : ${v > 0 ? 'hausse' : v < 0 ? 'baisse' : 'neutre'}">${t}</button>`).join('')}</span></li>`;
+    const th = (rd.themes || []).map(t => `${themeFr(t.theme)} ${Math.round(t.p * 100)} %`).join(' · ');
+    return `<div class="section-label">LECTURE DU MOTEUR <span class="ne-basis${rd.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span></div>
+        <div class="ne-read"><p class="ne-note">${esc(th)}</p>
+            <ul class="ne-rows">${Object.entries(rd.fx || {}).map(([c, s]) => row(c, c, s)).join('')}${row('risk', 'Risque', rd.risk || {})}</ul>
+            <p class="ne-note" id="ne-fix-hint">Lecture fausse ? Cliquer sur le bon sens : la correction compte cinq fois plus au prochain entraînement.</p></div>
+        <div class="section-label">ARTICLES PROCHES</div><ul class="ne-arts" id="ne-near"><li class="none">Recherche...</li></ul>`;
+}
+
+function bindReading(p) {
+    const pv = $('feed-preview'), near = $('ne-near');
+    pv.querySelectorAll('.ne-rows .fix button').forEach(b => b.addEventListener('click', async () => {
+        const li = b.closest('li'), k = li.dataset.k, v = Number(b.dataset.v), hint = $('ne-fix-hint');
+        try {
+            const r = await fetch(`${API}/papers/${encodeURIComponent(p.id)}/label`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(k === 'risk' ? { risk: v } : { fx: { [k]: v } }),
+            });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const out = await r.json();
+            li.querySelectorAll('.fix button').forEach(x => x.classList.toggle('on', x === b));
+            hint.textContent = `Correction enregistrée. ${out.labels} article(s) corrigé(s) attendent le prochain entraînement.`;
+        } catch (e) { hint.textContent = `Correction non enregistrée : ${e.message}`; }
+    }));
+    if (!near) return;
+    fetch(`${API}/papers/${encodeURIComponent(p.id)}/neighbours?k=6`).then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(d => {
+        if (state.selectedId !== p.id) return;
+        const xs = d.articles || [];
+        near.innerHTML = xs.length ? xs.map(x => `<li><span title="proximité de sens">${Math.round(x.event * 100)} %</span><div>
+            <a href="${esc(/^https?:/i.test(x.url || '') ? x.url : '#')}" target="_blank" rel="noopener">${esc(x.title)}</a>
+            <em>${esc(x.source)} · ${esc(fmtDateTime(x.published))} · ${x.before ? 'avant' : 'après'}${x.importance != null ? ` · importance ${Math.round(x.importance)}` : ''}</em></div></li>`).join('')
+            : '<li class="none">Aucun article proche sur 14 jours.</li>';
+    }).catch(e => { near.innerHTML = `<li class="none err">Recherche impossible : ${esc(e.message)}</li>`; });
+}
+
 function renderPreview(id) {
     const p = state.papers.find(x => x.id === id);
     const pv = $('feed-preview');
@@ -808,8 +910,7 @@ function renderPreview(id) {
         fr: {
             date: 'Publié le',
             author: 'Auteurs',
-            sentiment: 'Sentiment EmbeddingProp',
-            impact: 'Impact Macro',
+            impact: 'Importance',
             interest: 'Intérêt Trader',
             area: 'Zones / Devises',
             pairs: 'Paires FX',
@@ -821,7 +922,7 @@ function renderPreview(id) {
             openPdf: 'PDF Original',
             save: 'Sauvegarder',
             saved: 'Sauvegardé',
-            analyze: 'Analyser (EmbeddingProp)',
+            analyze: 'Relire',
             thesisTitle: 'LIER À UNE THÈSE MACRO DU HUB',
             thesisPlaceholder: 'Ex: Long USD / Divergence Fed-BCE, Short JPY…',
             thesisSave: 'Enregistrer la thèse',
@@ -831,12 +932,7 @@ function renderPreview(id) {
 
     const lbl = p.sentiment_label;
     const dotCls = lbl === 'positive' ? 'pos' : lbl === 'negative' ? 'neg' : 'neu';
-    const sentScore = p.sentiment_score != null
-        ? `${p.sentiment_score >= 0 ? '+' : ''}${Number(p.sentiment_score).toFixed(2)}`
-        : 'N/A';
-    const sentBadge = lbl
-        ? `<span class="pill ${dotCls === 'pos' ? 'pos-pill' : dotCls === 'neg' ? 'neg-pill' : 'neu-pill'}">${lbl === 'positive' ? 'BULLISH' : lbl === 'negative' ? 'BEARISH' : 'NEUTRAL'} (${sentScore})</span>`
-        : `<span class="pill neu-pill">UNSCORED</span>`;
+    const sentBadge = `<span class="ne-basis${p.news_read && p.news_read.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span>`;
 
     const impVal = p.impact_score != null ? `${Number(p.impact_score).toFixed(0)} / 100` : '-';
     const iv = p.interest_score || 0;
@@ -851,7 +947,7 @@ function renderPreview(id) {
         ? `${p.analysis_engine} (${p.analysis_tier || 'vec'})`
         : (Object.keys(det).length ? Object.entries(det).map(([k, v]) => `${k}: ${(v * 100).toFixed(0)}%`).join(' · ') : '');
 
-    const assetImpactsHtml = (p.asset_impacts && p.asset_impacts.length)
+    const assetImpactsHtml = (!p.news_read && p.asset_impacts && p.asset_impacts.length)
         ? `<div class="section-label">ACTIFS IMPACTÉS</div><div>${p.asset_impacts.map(a =>
             `<span class="quant-pill"><strong>${esc(a.asset)}</strong> · ${esc(a.direction)} (${Number(a.conviction || 0).toFixed(2)}) — ${esc(a.rationale || '')}</span>`
         ).join('')}</div>`
@@ -891,6 +987,7 @@ function renderPreview(id) {
             <button id="pv-btn-analyze" class="f-btn">${L.analyze}</button>
         </div>
 
+        ${readingHtml(p)}
         ${assetImpactsHtml}
         ${quantHtml}
 
@@ -919,6 +1016,8 @@ function renderPreview(id) {
         </div>
     `;
 
+    bindReading(p);
+
     const saveBtn = document.getElementById('pv-btn-save');
     if (saveBtn) {
         saveBtn.addEventListener('click', () => {
@@ -932,7 +1031,7 @@ function renderPreview(id) {
     const analyzeBtn = document.getElementById('pv-btn-analyze');
     if (analyzeBtn) {
         analyzeBtn.addEventListener('click', async () => {
-            analyzeBtn.textContent = 'EmbeddingProp...';
+            analyzeBtn.textContent = 'Lecture...';
             analyzeBtn.disabled = true;
             try {
                 const updated = await (await fetch(`${API}/papers/${encodeURIComponent(p.id)}/analyze`, { method: 'POST' })).json();
