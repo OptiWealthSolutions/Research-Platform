@@ -631,9 +631,9 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
             "score_basis": basis,
             "sentiment": (round(float(p.sentiment_score), 3) if p.sentiment_score is not None else None),
             "sentiment_label": p.sentiment_label,
-            "fx": {c: {k: s.get(k) for k in ("score", "label", "error") if k in s}
+            "fx": {c: {k: s.get(k) for k in ("score", "label", "z", "error") if k in s}
                    for c, s in ((rd or {}).get("fx") or {}).items()},
-            "read": {"status": rd["status"], "basis": rd["basis"], "errors": rd["errors"]} if rd else None,
+            "read": {"status": rd["status"], "basis": rd["basis"], "errors": rd["errors"], "pct": rd.get("pct")} if rd else None,
         })
     with one_blas_thread():
         group_duplicates(rows, vecs, brief_groups)
@@ -699,8 +699,9 @@ METHOD = {
     "themes": "the 3 most probable themes with their probability (company / crypto / lifestyle are non-macro families)",
     "sentiment": ("risk tone of the article, -1..+1 (positive = risk appetite), NOT the direction of a currency: see fx. "
                   "null with sentiment_label = error when score and tone contradict each other."),
-    "fx": "direction of each currency named, -1..+1 (positive = stronger currency); label error = contradictory readings",
-    "read": "status ok | erreur | dataset, basis texte | chapo | titre (what was read)",
+    "fx": "direction of each currency named, -1..+1 (positive = stronger currency); label error = contradictory readings. "
+          "z = score x importance in multiples of the usual article of that currency (fixed reference), comparable between articles",
+    "read": "status ok | erreur | dataset, basis texte | chapo | titre (what was read), pct = rank of the importance among the articles of the reference period (0-100)",
     "type": TYPE_HELP,
     "access": {"full": "full text stored (paper_fulltext returns it)",
                "abstract": "only the feed abstract could be read",
