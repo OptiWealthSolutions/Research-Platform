@@ -373,31 +373,49 @@ def vectors(db, wanted: dict[tuple[str, str], str], embed: Callable) -> dict[tup
     return out
 
 
+def current_id() -> str:
+    """Identity of a reading: the engine model, and the drivers model when there is one.
+    A reading made with another identity is read again (pending)."""
+    from . import drivers
+    dm = drivers.get_model()
+    return f"{get_model().id}+{dm.id}" if dm else get_model().id
+
+
+def engine_part(model_id: Optional[str]) -> str:
+    return (model_id or "").split("+")[0]
+
+
 def read_texts(docs: list, *, embed: Callable = ollama_embed, db=None) -> list[dict]:
     """The reading of paper-like objects (id, title, abstract, full_text, text_access, source)."""
+    from . import drivers
     from .artcatalog import one_blas_thread
     m = get_model()
     ccys = {p.id: currencies(p) for p in docs}
     wanted = {(p.id, "doc"): doc_text(p) for p in docs}
     wanted.update({(p.id, c): fx_text(p, c) for p in docs for c in ccys[p.id]})
-    if db is not None:
-        v = vectors(db, wanted, embed)
-    else:
-        keys = list(wanted)
-        v = dict(zip(keys, embed([wanted[k] for k in keys]))) if keys else {}
+    def vec_of(w):
+        if db is not None:
+            return vectors(db, w, embed)
+        keys = list(w)
+        return dict(zip(keys, embed([w[k] for k in keys]))) if keys else {}
+    v = vec_of(wanted)
     if not docs:
         return []
+    mid = current_id()
     pairs = [(p.id, c) for p in docs for c in ccys[p.id]]
+    dvec = np.stack([v[p.id, "doc"] for p in docs])
     with one_blas_thread():                        # tiny products: the BLAS pool would spin for nothing
-        reads = m.documents(np.stack([v[p.id, "doc"] for p in docs]))
+        reads = m.documents(dvec)
         fx = dict(zip(pairs, m.directions(np.stack([v[k] for k in pairs])))) if pairs else {}
-    for p, r in zip(docs, reads):
+        drv = drivers.read(docs, dvec, vec_of)
+    for p, r, d in zip(docs, reads, drv):
+        r["drivers"] = d
         r["fx"] = fx_signals(p.title, {c: fx[p.id, c] for c in ccys[p.id]})
         r["basis"] = basis_of(p)
         errs = (["risque"] if r["risk"]["label"] == "error" else []) + [c for c, s in r["fx"].items()
                                                                        if s["label"] == "error"]
         r["status"], r["errors"] = ("erreur" if errs else "ok"), errs
-        r["model"] = m.id
+        r["model"] = mid
         normalise(r, m.meta.get("norm"))
     return reads
 
@@ -424,14 +442,14 @@ def apply(p, read: dict) -> None:
 
 # a statistical dataset update is not an article: no tone at all (neither zero nor neutral)
 DATASET_READ = {"importance": 0.0, "themes": [], "risk": {"score": None, "label": None, "check": None},
-                "fx": {}, "basis": "titre", "status": "dataset", "errors": []}
+                "fx": {}, "drivers": [], "basis": "titre", "status": "dataset", "errors": []}
 
 
 def pending(db, *, days: float = 7, limit: Optional[int] = None) -> list[tuple]:
     """(id, title, abstract) of the articles with no reading, read with another model, or whose text came since."""
     since = utcnow() - timedelta(days=days)
     q = (db.query(Paper.id, Paper.title, Paper.abstract).filter(or_(Paper.published_date >= since, Paper.created_at >= since))
-         .filter(or_(Paper.news_model.is_(None), Paper.news_model != get_model().id,
+         .filter(or_(Paper.news_model.is_(None), Paper.news_model != current_id(),
                      Paper.text_fetched_at > Paper.news_scored_at))
          .order_by(Paper.published_date.desc()))
     return (q.limit(limit) if limit else q).all()
@@ -441,7 +459,7 @@ def score_pending(db, *, days: float = 7, limit: Optional[int] = None, budget_se
                   embed: Callable = ollama_embed, batch: int = 32, log=print) -> dict:
     t0 = time.monotonic()
     rows = pending(db, days=days, limit=limit)
-    mid = get_model().id
+    mid = current_id()
     stats: Counter = Counter()
     news, sets = [], []
     for pid, title, abstract in rows:
@@ -634,7 +652,7 @@ def reference_reads(db) -> Optional[dict]:
         q = q.filter(Paper.published_date >= datetime.fromisoformat(norm["from"]))
     if norm.get("to"):
         q = q.filter(Paper.published_date < datetime.fromisoformat(norm["to"]) + timedelta(days=1))
-    reads = [r for (r,) in q if isinstance(r, dict) and r.get("status") == "ok" and r.get("model") == m.id]
+    reads = [r for (r,) in q if isinstance(r, dict) and r.get("status") == "ok" and engine_part(r.get("model")) == m.id]
     ref = selection_reference(reads) if len(reads) >= 500 else None
     if ref:
         ref.update({"from": norm.get("from"), "to": norm.get("to"), "model": m.id})

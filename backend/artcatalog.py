@@ -663,6 +663,7 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
             "read": {"status": rd["status"], "basis": rd["basis"], "errors": rd["errors"], "pct": rd.get("pct")} if rd else None,
             "sel": sel["sel"] if sel else None,
             "pcts": {k: sel[k] for k in ("importance", "impact", "risk")} if sel else None,
+            "drivers": [{k: x.get(k) for k in ("d", "z", "p", "score", "label")} for x in ((rd or {}).get("drivers") or [])],
         })
     with one_blas_thread():
         group_duplicates(rows, vecs, brief_groups)
@@ -760,12 +761,24 @@ METHOD = {
     "pcts": ("the three percentiles of the article against the same reference: importance, impact, risk (|risk tone|). "
              "The risk tone is not counted in sel: on 823 labelled articles the top 15 % by |risk tone| held 18 % of "
              "important articles (base 17 %), against 49 % by importance; adding it to the mean lowered that to 37 %."),
+    "drivers": ("drivers of the article (closed list: cb central bank, inf inflation, act activity, fis budget and debt, "
+                "pol domestic politics, fxi FX intervention, trade tariffs, geo.me Middle East, nrj energy, fin financial "
+                "stability), its zone (currency or GLB) and the direction of the driver itself when it is read "
+                "(+ tighter / hotter / stronger / more unstable / escalation / tighter supply; never a price). "
+                "CSV drv: cb.USD+ = Fed tighter, nrj- = energy supply easier, geo.me = Middle East, direction not read."),
     "order": "groups by best selection rank, then score, then latest date; the members of a group are listed together",
     "read_next": "GET /mcp/paper_fulltext?paper_id=<ref> for each pick (fetches and stores the text if needed)",
 }
 
-CSV_COLUMNS = ["rank", "ref", "sel", "score", "type", "themes", "zones", "assets", "access", "chars", "src", "cat",
+CSV_COLUMNS = ["rank", "ref", "sel", "score", "type", "themes", "drv", "zones", "assets", "access", "chars", "src", "cat",
                "tier", "pub", "grp", "dup_n", "title", "url"]
+
+
+def driver_code(x: dict) -> str:
+    """cb.USD+ : driver, zone when it has one, direction when it is read (+, -, 0; ? unreadable)."""
+    z = f".{x['z']}" if x.get("z") and x["z"] != "GLB" else ""
+    sign = {"positive": "+", "negative": "-", "neutral": "0", "error": "?"}.get(x.get("label") or "", "")
+    return f"{x['d']}{z}{sign}"
 
 
 def to_csv(doc: dict) -> str:
@@ -777,6 +790,7 @@ def to_csv(doc: dict) -> str:
         w.writerow([
             r["rank"], r["ref"], "" if r["sel"] is None else r["sel"], "" if r["score"] is None else f"{r['score']:.0f}", r["type"],
             " ".join(f"{t['theme']}:{t['sim']:.2f}" for t in r["themes"]),
+            " ".join(driver_code(x) for x in r.get("drivers") or []),
             " ".join(r["zones"]), " ".join(r["assets"]), r["access"], r["chars"],
             r["source"], r["category"], r["source_tier"], pub,
             r["grp"] if r["dup_n"] > 1 else "", r["dup_n"] if r["dup_n"] > 1 else "",

@@ -475,6 +475,7 @@ CAPABILITIES = {c.name: c for c in [
           "strict": {"type": "boolean", "description": "Also require the sheet to have been written by `end` (backtests)."},
           "max_groups": {"type": "integer", "description": "<= 200, default 60"}}),
     _cap("news_zones", "Direction of each currency in the news (Qwen3 news engine): net with its 95 % confidence interval [lo ; hi], sign (+1 / -1 only when the interval leaves zero out, 0 = not established), risk tone, coverage (read / paywall), score-tone errors, articles that carry it, daily history.", {"hours": {"type": "number"}}),
+    _cap("news_drivers", "Drivers of the news (central bank, inflation, activity, budget, domestic politics, FX intervention, tariffs, Middle East, energy, financial stability), closed list labelled by hand: per driver its heat (share of the flow against its own past, z), the net direction of the driver itself with its 95 % interval where that direction was measured better than a constant answer (by zone for zoned drivers), its stories (articles of one driver grouped by similarity; media, novelty) and the out-of-fold measures of the model. The direction is that of the driver (+ = tighter central bank, hotter inflation, stronger activity, more instability, escalation, tighter energy), never that of a price.", {"hours": {"type": "number"}}),
     _cap("news_pulse", "Net direction of each currency over the last 24 hours, hour by hour, with its 95 % interval, its distance to its own past in standard deviations (z) and the extremes (|z| >= 2, sign established). Describes the news; measured link with prices: same day only, nothing on the next day.", {"days": {"type": "number"}}),
     _cap("news_engine", "News engine health: articles read, scored, in error, cross-validated measures of the model.", {"days": {"type": "number"}}),
     _cap("articles_catalog", "Every article of the last N hours (default 24), one line each, for an LLM to pick the ones worth reading in full: ref, title, url, date, source / category, type (data, cb, policy, flows, supply, geo, opinion, market, research, company, other), zones, assets, text access (full / abstract / gated / unread) and length, importance score 0-100 of the news engine with its themes, sel = rank for reading 0-100 against a fixed reference (importance and impact on the currencies, or on the ticker asked), pcts = percentiles of importance, impact and risk tone, duplicate group. Sorted by sel then score then date, duplicates adjacent. A daily: hours=24, min_sel=85, collapse=true (top 15 % of the flow, one line per event); then read the picks with paper_fulltext.",
@@ -990,6 +991,15 @@ def mcp_news_zones(hours: float = Query(48, gt=0, le=24 * 7), db: Session = Depe
 def mcp_news_pulse(days: float = Query(14, gt=0, le=45), db: Session = Depends(get_db)):
     from . import newsengine
     return newsengine.pulse(db, days=days)
+
+
+@router.get("/mcp/news_drivers")
+def mcp_news_drivers(hours: float = Query(48, gt=0, le=24 * 7), db: Session = Depends(get_db)):
+    from . import drivers
+    try:
+        return drivers.board(db, hours=hours)
+    except Exception as e:                      # a bridge never raises: say what is missing
+        return {"ok": False, "error": f"moteurs indisponibles : {type(e).__name__}"}
 
 
 @router.get("/mcp/news_engine")
