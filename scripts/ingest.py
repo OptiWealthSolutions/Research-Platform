@@ -523,6 +523,17 @@ def _fetch_rss_worker(item, cache, fresh=None):
     return source_name, url, f"err: {last_err}", None, meta
 
 
+NEWS_MAX_AGE_DAYS = 30
+
+
+def too_old_for_news(source_name, pub) -> bool:
+    """A news feed item older than NEWS_MAX_AGE_DAYS is not news: Google News searches ignore their
+    `when:` window now and then, and some papers republish evergreen pieces. Research feeds keep
+    their back catalogue."""
+    return (pub is not None and catalog.category_of(source_name) == "macro_news"
+            and pub < utcnow() - timedelta(days=NEWS_MAX_AGE_DAYS))
+
+
 def _is_gnews(url) -> bool:
     return bool(url) and urlparse(url).netloc.endswith("news.google.com")
 
@@ -567,6 +578,8 @@ def _insert_parsed_feed(db, source_name, feed, seen, seen_sigs):
             title, summary_txt, authors = gnews_entry(entry, source_name)
 
         pub, precision = _parse_date(entry)
+        if too_old_for_news(source_name, pub):
+            continue
         if precision != "suspect":
             newest.append(pub)
         if add_paper(db, seen, seen_sigs,

@@ -119,6 +119,9 @@ Recherches Google News (titres seuls, voir §4) :
   (`reader.NO_FETCH`), l'article est lu sur son titre. Reuters et Bloomberg bloquent de toute façon la lecture.
 - À l'ingestion, le suffixe « - Reuters » est retiré du titre et la description (le titre répété en lien)
   est vidée (`ingest.gnews_entry`). Le titre propre se dédoublonne contre le flux de l'éditeur quand il existe.
+- `when:` n'est pas strict : au premier passage, 64 des 90 titres « Bloomberg Small Currencies » dataient
+  d'avant 2026 (jusqu'à 2015). Une news de plus de 30 jours n'est donc pas insérée
+  (`ingest.too_old_for_news`, catégorie `macro_news` seulement ; la recherche garde ses archives).
 - `intitle:` évite les faux positifs (sport, faits divers) mais pas tous : « New Zealand edge towards rare
   win over Australia » passe. Le moteur de news le lit sans moteur ni devise.
 

@@ -48,6 +48,15 @@ def test_gnews_entry_strips_publisher_and_description():
     assert not ingest._is_gnews("https://www.reuters.com/world/") and not ingest._is_gnews(None)
 
 
+def test_old_items_skipped_for_news_only():
+    import ingest
+    now = utcnow()
+    assert ingest.too_old_for_news("Bloomberg Small Currencies", now - timedelta(days=400))
+    assert not ingest.too_old_for_news("Bloomberg Small Currencies", now - timedelta(days=3))
+    assert not ingest.too_old_for_news("Bloomberg Small Currencies", None)
+    assert not ingest.too_old_for_news("NBER", now - timedelta(days=400))  # research keeps its back catalogue
+
+
 @pytest.fixture
 def db():
     from sqlalchemy import create_engine
