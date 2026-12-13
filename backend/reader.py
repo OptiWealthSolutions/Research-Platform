@@ -36,6 +36,8 @@ PER_DOMAIN = 2
 PAUSE = 0.4
 BLOCK_AFTER = 6
 RETRY_HOURS = 12
+# Links that only redirect through a script page: never fetched, the item keeps its title.
+NO_FETCH = ("news.google.com",)
 COMMIT_EVERY = 25
 DATASET = re.compile(r"dataset:\s*(updated|new|deleted|reinstated)", re.I)
 _WORD = re.compile(r"[^\W\d_]{4,}", re.UNICODE)
@@ -96,7 +98,13 @@ def read_pending(db, *, days: float = 7, limit: int | None = None, budget_second
     pending = todo(db, days=days, limit=limit)
     free = []
     for p in pending:
-        if fulltext.is_paywall_domain(p.source_url or p.pdf_url):
+        dom = fulltext._domain(p.source_url or p.pdf_url)
+        if any(dom == d or dom.endswith("." + d) for d in NO_FETCH):
+            db.query(Paper).filter(Paper.id == p.id).update(
+                {"text_access": "abstract", "text_fetched_at": utcnow()}, synchronize_session=False)
+            stats["no_fetch"] += 1
+            by_source[p.source]["no_fetch"] += 1
+        elif fulltext.is_paywall_domain(p.source_url or p.pdf_url):
             # known paywall: never requested, the row says so
             db.query(Paper).filter(Paper.id == p.id).update(
                 {"text_access": "paywall", "text_fetched_at": utcnow()}, synchronize_session=False)

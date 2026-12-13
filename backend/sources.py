@@ -57,6 +57,15 @@ def _s(name, institution, domain, *, kind, category, zone, feed=None, portal=Non
     }
 
 
+def gnews(query, days=7):
+    """Google News RSS search: dated titles from one publisher or topic, links that go through
+    news.google.com (the reader does not follow them: the item is scored on its title).
+    Free, unofficial, personal use; see docs/FOURNISSEURS_DONNEES.md."""
+    from urllib.parse import quote_plus
+    return (f"https://news.google.com/rss/search?q={quote_plus(f'{query} when:{days}d')}"
+            "&hl=en-US&gl=US&ceid=US:en")
+
+
 # Order matters only for display. `name` MUST match Paper.source written at ingest.
 CATALOG = [
     # ============================ CENTRAL BANKS ============================
@@ -664,6 +673,94 @@ CATALOG = [
        feed="https://www.scmp.com/rss/318421/feed", portal="https://www.scmp.com/economy"),
     _s("OilPrice", "OilPrice.com", "oilprice.com", kind="rss", category="macro_news", zone="GLB",
        feed="https://oilprice.com/rss/main", portal="https://oilprice.com/"),
+    # --- 2026-12-13 : zones, pays et moteurs peu couverts (mesure sur 14 jours, docs/FOURNISSEURS_DONNEES.md) ---
+    _s("NZ Herald Business", "New Zealand Herald", "nzherald.co.nz", kind="rss", category="macro_news", zone="NZD",
+       feed="https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/business/?outputType=xml",
+       portal="https://www.nzherald.co.nz/business/"),
+    _s("interest.co.nz", "interest.co.nz", "interest.co.nz", kind="rss", category="macro_news", zone="NZD",
+       feed=gnews("site:interest.co.nz", 2), portal="https://www.interest.co.nz/",
+       note="Le flux du site n'a pas de dates : titres par Google News."),
+    _s("Swissinfo", "SWI swissinfo.ch", "swissinfo.ch", kind="rss", category="macro_news", zone="CHF",
+       feed=gnews("site:swissinfo.ch (intitle:Swiss OR intitle:SNB OR intitle:franc OR intitle:economy "
+                  "OR intitle:inflation OR intitle:tariff)"),
+       portal="https://www.swissinfo.ch/eng/business/", note="Flux RSS du site fermé (410) : titres par Google News."),
+    _s("The Local Switzerland", "The Local", "thelocal.ch", kind="rss", category="macro_news", zone="CHF",
+       feed="https://www.thelocal.ch/feeds/rss.php", portal="https://www.thelocal.ch/"),
+    _s("The Local Sweden", "The Local", "thelocal.se", kind="rss", category="macro_news", zone="SEK",
+       feed="https://www.thelocal.se/feeds/rss.php", portal="https://www.thelocal.se/"),
+    _s("News in English Norway", "Views and News from Norway", "newsinenglish.no", kind="rss",
+       category="macro_news", zone="NOK", feed="https://www.newsinenglish.no/feed/", portal="https://www.newsinenglish.no/"),
+    _s("Japan Times", "The Japan Times", "japantimes.co.jp", kind="rss", category="macro_news", zone="JPY",
+       feed="https://www.japantimes.co.jp/feed/", portal="https://www.japantimes.co.jp/"),
+    _s("SCMP China", "South China Morning Post", "scmp.com", kind="rss", category="macro_news", zone="GLB",
+       feed="https://www.scmp.com/rss/4/feed", portal="https://www.scmp.com/news/china"),
+    _s("Caixin Global", "Caixin", "caixinglobal.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews("site:caixinglobal.com"), portal="https://www.caixinglobal.com/"),
+    _s("Nikkei Asia", "Nikkei", "asia.nikkei.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews("site:asia.nikkei.com", 1), portal="https://asia.nikkei.com/"),
+    _s("Focus Taiwan", "Central News Agency", "focustaiwan.tw", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews("site:focustaiwan.tw", 1), portal="https://focustaiwan.tw/",
+       note="Flux RSS du site disparu (404) : titres par Google News."),
+    _s("Kyiv Independent", "The Kyiv Independent", "kyivindependent.com", kind="rss", category="macro_news",
+       zone="GLB", feed="https://kyivindependent.com/news-archive/rss/", portal="https://kyivindependent.com/"),
+    _s("Moscow Times", "The Moscow Times", "themoscowtimes.com", kind="rss", category="macro_news", zone="GLB",
+       feed="https://www.themoscowtimes.com/rss/news", portal="https://www.themoscowtimes.com/"),
+    _s("Al Jazeera", "Al Jazeera", "aljazeera.com", kind="rss", category="macro_news", zone="GLB",
+       feed="https://www.aljazeera.com/xml/rss/all.xml", portal="https://www.aljazeera.com/"),
+    _s("Mexico News Daily", "Mexico News Daily", "mexiconewsdaily.com", kind="rss", category="macro_news",
+       zone="GLB", feed="https://mexiconewsdaily.com/feed/", portal="https://mexiconewsdaily.com/"),
+    _s("Moneyweb", "Moneyweb", "moneyweb.co.za", kind="rss", category="macro_news", zone="GLB",
+       feed="https://www.moneyweb.co.za/feed/", portal="https://www.moneyweb.co.za/"),
+    _s("Buenos Aires Times", "Buenos Aires Times", "batimes.com.ar", kind="rss", category="macro_news",
+       zone="GLB", feed="https://www.batimes.com.ar/feed", portal="https://www.batimes.com.ar/"),
+    _s("Rigzone", "Rigzone", "rigzone.com", kind="rss", category="macro_news", zone="GLB",
+       feed="https://www.rigzone.com/news/rss/rigzone_latest.aspx", portal="https://www.rigzone.com/news/"),
+    # Reuters ne publie plus de RSS : ses titres par Google News, un fil par zone ou moteur peu couvert.
+    _s("Reuters China", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews("site:reuters.com (intitle:China OR intitle:Chinese OR intitle:yuan OR intitle:PBOC)", 1),
+       portal="https://www.reuters.com/world/china/"),
+    _s("Reuters Russia Ukraine", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews("site:reuters.com (intitle:Ukraine OR intitle:Russia OR intitle:Russian OR intitle:Kremlin "
+                  "OR intitle:Putin OR intitle:Zelenskiy)", 1), portal="https://www.reuters.com/world/europe/"),
+    _s("Reuters Emerging Markets", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews('site:reuters.com (intitle:Mexico OR intitle:Brazil OR intitle:"South Africa" OR intitle:Turkey '
+                  "OR intitle:Indonesia OR intitle:Argentina OR intitle:India)", 1),
+       portal="https://www.reuters.com/markets/emerging/"),
+    _s("Reuters Asia Security", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews('site:reuters.com (intitle:Taiwan OR intitle:Korea OR intitle:Pyongyang OR intitle:"South China Sea")'),
+       portal="https://www.reuters.com/world/asia-pacific/"),
+    _s("Reuters Japan", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="JPY",
+       feed=gnews("site:reuters.com (intitle:Japan OR intitle:Japanese OR intitle:yen OR intitle:BOJ)"),
+       portal="https://www.reuters.com/world/japan/"),
+    _s("Reuters Canada", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="CAD",
+       feed=gnews('site:reuters.com (intitle:Canada OR intitle:Canadian OR intitle:"Bank of Canada")'),
+       portal="https://www.reuters.com/world/americas/"),
+    _s("Reuters Australia", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="AUD",
+       feed=gnews("site:reuters.com (intitle:Australia OR intitle:Australian OR intitle:RBA)"),
+       portal="https://www.reuters.com/world/asia-pacific/"),
+    _s("Reuters New Zealand", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="NZD",
+       feed=gnews('site:reuters.com (intitle:"New Zealand" OR intitle:RBNZ)'),
+       portal="https://www.reuters.com/world/asia-pacific/"),
+    _s("Reuters Switzerland", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="CHF",
+       feed=gnews("site:reuters.com (intitle:Swiss OR intitle:Switzerland OR intitle:SNB)"),
+       portal="https://www.reuters.com/world/europe/"),
+    _s("Reuters Sweden", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="SEK",
+       feed=gnews("site:reuters.com (intitle:Sweden OR intitle:Swedish OR intitle:Riksbank)", 14),
+       portal="https://www.reuters.com/world/europe/", max_age=45),
+    _s("Reuters Trade", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews('site:reuters.com (intitle:tariff OR intitle:tariffs OR intitle:"trade deal" OR intitle:"trade war" '
+                  'OR intitle:exports OR intitle:"export controls")'), portal="https://www.reuters.com/business/"),
+    _s("Reuters Fiscal", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews('site:reuters.com (intitle:budget OR intitle:deficit OR intitle:"debt ceiling" OR intitle:"bond sale" '
+                  "OR intitle:fiscal)"), portal="https://www.reuters.com/markets/rates-bonds/"),
+    _s("Reuters Currencies", "Reuters", "reuters.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews("site:reuters.com (intitle:dollar OR intitle:yen OR intitle:euro OR intitle:sterling "
+                  "OR intitle:currency OR intitle:intervention OR intitle:forex)"),
+       portal="https://www.reuters.com/markets/currencies/"),
+    _s("Bloomberg Small Currencies", "Bloomberg", "bloomberg.com", kind="rss", category="macro_news", zone="GLB",
+       feed=gnews('site:bloomberg.com (intitle:"New Zealand" OR intitle:RBNZ OR intitle:Swiss OR intitle:SNB '
+                  'OR intitle:Riksbank OR intitle:"Norges Bank" OR intitle:krona OR intitle:krone OR intitle:Canada '
+                  "OR intitle:Australia)"), portal="https://www.bloomberg.com/markets/currencies"),
 ]
 
 # --- derived lookups -------------------------------------------------------
