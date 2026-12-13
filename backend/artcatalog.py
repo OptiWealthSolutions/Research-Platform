@@ -43,6 +43,7 @@ import numpy as np
 
 from . import articlebriefs as ab
 from . import fulltext, fxcalls
+from . import newsengine as ne
 from . import sources as srcs
 from .timeutil import available_at as pit_available_at, iso_z, utcnow
 
@@ -548,12 +549,37 @@ def window_papers(db, *, hours: float, end: datetime):
     return out, start
 
 
+ASSET_ALIAS = {"NAS100": "NDX", "US100": "NDX", "USTEC": "NDX", "SPX500": "SPX", "US500": "SPX", "US30": "DJI",
+               "GER40": "DE40", "DAX": "DE40", "JPN225": "JP225", "XAUUSD": "XAU/USD", "GOLD": "XAU/USD",
+               "XAGUSD": "XAG/USD", "USOIL": "WTI", "UKOIL": "BRENT"}
+
+
+def ticker_legs(ticker: Optional[str]) -> tuple[Optional[list[str]], Optional[str]]:
+    """(currencies the news engine reads for this ticker, asset code to look for in the text).
+    A currency or an FX pair: its currencies; DXY: USD; anything else: no currency, the asset named."""
+    if not ticker:
+        return None, None
+    t = re.sub(r"[^A-Z0-9]", "", ticker.upper())
+    if t == "DXY":
+        return ["USD"], "DXY"
+    if t in ne.CCY_NAME:
+        return [t], None
+    if len(t) == 6 and t[:3] in ne.CCY_NAME and t[3:] in ne.CCY_NAME:
+        return [t[:3], t[3:]], f"{t[:3]}/{t[3:]}"
+    return [], ASSET_ALIAS.get(t, t)
+
+
 def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: float = 0,
           types: Optional[list[str]] = None, zone: Optional[str] = None, limit: Optional[int] = None,
           collapse: bool = False, embed=None, model: Optional[str] = None,
-          embed_budget_seconds: float = 120) -> dict:
+          embed_budget_seconds: float = 120, ticker: Optional[str] = None, min_sel: float = 0) -> dict:
     from .models import BriefItem
     end = end or utcnow()
+    legs, asset = ticker_legs(ticker)
+    try:
+        sref = ne.reference_reads(db)
+    except Exception:                          # no model: no selection rank, said in the coverage
+        sref = None
     papers, start = window_papers(db, hours=hours, end=end)
     t0 = time.monotonic()
     vecs, protos, embed_error = {}, None, None
@@ -618,6 +644,7 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
                 top = tops[0][0]
         acc, chars = accs[p.id] = access_of(p)
         meta = srcs.META.get(p.source) or {}
+        sel = ne.selection(rd, sref, legs)
         rows.append({
             "id": p.id, "ref": _ref(p.id), "title": _clean(p.title), "url": p.source_url or p.pdf_url,
             "published": iso_z(p.published_date), "available_at": iso_z(av), "_av": av,
@@ -634,6 +661,8 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
             "fx": {c: {k: s.get(k) for k in ("score", "label", "z", "error") if k in s}
                    for c, s in ((rd or {}).get("fx") or {}).items()},
             "read": {"status": rd["status"], "basis": rd["basis"], "errors": rd["errors"], "pct": rd.get("pct")} if rd else None,
+            "sel": sel["sel"] if sel else None,
+            "pcts": {k: sel[k] for k in ("importance", "impact", "risk")} if sel else None,
         })
     with one_blas_thread():
         group_duplicates(rows, vecs, brief_groups)
@@ -645,10 +674,17 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
         rows = [r for r in rows if r["type"] in types]
     if min_score:
         rows = [r for r in rows if (r["score"] or 0) >= min_score]
+    if legs:
+        rows = [r for r in rows if any(c in r["fx"] or c in r["zones"] for c in legs) or (asset and asset in r["assets"])]
+    elif asset:
+        rows = [r for r in rows if asset in r["assets"]]
+    if min_sel:
+        rows = [r for r in rows if (r["sel"] or 0) >= min_sel]
 
-    # groups ordered by their best score then latest date; members adjacent
+    # groups ordered by their best selection rank, then score, then latest date; members adjacent
     def skey(r):
-        return (-(r["score"] if r["score"] is not None else -1), -(r["_av"].timestamp() if r["_av"] else 0))
+        return (-(r["sel"] if r["sel"] is not None else -1), -(r["score"] if r["score"] is not None else -1),
+                -(r["_av"].timestamp() if r["_av"] else 0))
     best: dict[str, tuple] = {}
     for r in rows:
         k = skey(r)
@@ -682,12 +718,15 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
            "access": {}, "type": by_type, "groups": n_groups,
            "scored": sum(1 for p, _ in papers if isinstance(p.news_read, dict)),
            "errors": sum(1 for p, _ in papers if isinstance(p.news_read, dict) and p.news_read["status"] == "erreur"),
-           "total": total, "truncated": max(0, total - len(rows))}
+           "total": total, "truncated": max(0, total - len(rows)),
+           "selection": ({k: sref.get(k) for k in ("from", "to", "articles", "model")} if sref
+                         else "pas de rang de sélection : moteur de news sans référence")}
     for p, _ in papers:
         a, _c = accs[p.id]
         cov["access"][a] = cov["access"].get(a, 0) + 1
     return {"window": {"start": iso_z(start), "end": iso_z(end), "hours": hours},
-            "filters": {"min_score": min_score, "types": types, "zone": zone, "collapse": collapse},
+            "filters": {"min_score": min_score, "types": types, "zone": zone, "collapse": collapse,
+                        "ticker": ticker, "legs": legs, "asset": asset, "min_sel": min_sel},
             "coverage": cov, "count": len(rows), "articles": rows, "method": METHOD}
 
 
@@ -714,11 +753,18 @@ METHOD = {
                    f"(>= {DUP_COS_NUMBER} when the titles share a number, >= {DUP_COS_SHEET} when the article sheets share "
                    f"a group), "
                    f"within {DUP_HOURS} h; grp = ref of the first report, dup_n = articles in the group"),
-    "order": "groups by best score then latest date; the members of a group are listed together",
+    "sel": ("rank for reading, 0-100 against a fixed reference period (coverage.selection): percentile of the mean of "
+            "the importance percentile and the impact percentile. Impact = largest |z| of the article, or with ticker the "
+            "|z| of the currencies of that ticker (0 when the engine reads none of them). A ticker the engine does not "
+            "read (index, gold, oil): importance alone, articles naming the asset. sel 85 and more = top 15 %."),
+    "pcts": ("the three percentiles of the article against the same reference: importance, impact, risk (|risk tone|). "
+             "The risk tone is not counted in sel: on 823 labelled articles the top 15 % by |risk tone| held 18 % of "
+             "important articles (base 17 %), against 49 % by importance; adding it to the mean lowered that to 37 %."),
+    "order": "groups by best selection rank, then score, then latest date; the members of a group are listed together",
     "read_next": "GET /mcp/paper_fulltext?paper_id=<ref> for each pick (fetches and stores the text if needed)",
 }
 
-CSV_COLUMNS = ["rank", "ref", "score", "type", "themes", "zones", "assets", "access", "chars", "src", "cat",
+CSV_COLUMNS = ["rank", "ref", "sel", "score", "type", "themes", "zones", "assets", "access", "chars", "src", "cat",
                "tier", "pub", "grp", "dup_n", "title", "url"]
 
 
@@ -729,7 +775,7 @@ def to_csv(doc: dict) -> str:
     for r in doc["articles"]:
         pub = (r["available_at"] or "").replace("T", " ")[:16]
         w.writerow([
-            r["rank"], r["ref"], "" if r["score"] is None else f"{r['score']:.0f}", r["type"],
+            r["rank"], r["ref"], "" if r["sel"] is None else r["sel"], "" if r["score"] is None else f"{r['score']:.0f}", r["type"],
             " ".join(f"{t['theme']}:{t['sim']:.2f}" for t in r["themes"]),
             " ".join(r["zones"]), " ".join(r["assets"]), r["access"], r["chars"],
             r["source"], r["category"], r["source_tier"], pub,

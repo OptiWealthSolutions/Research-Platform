@@ -556,6 +556,92 @@ def normalise(read: dict, norm: Optional[dict]) -> dict:
     return read
 
 
+# ---------------------------------------------------------------------------
+# which articles to read first
+# ---------------------------------------------------------------------------
+SEL_MIN_REF = 50            # fewer readings of a currency in the reference: the table of all currencies stands in
+_SEL: dict = {"key": None, "ref": None}
+
+
+def _table(v: list[float]) -> list[float]:
+    return [round(float(q), 4) for q in np.percentile(v, range(101))] if v else []
+
+
+def _pct(table: list[float], x: Optional[float]) -> Optional[int]:
+    if not table or x is None:
+        return None
+    return int(max(0, min(100, np.searchsorted(table, x, side="right") - 1)))
+
+
+def _impacts(read: dict) -> dict[str, float]:
+    return {c: abs(s["z"]) for c, s in (read.get("fx") or {}).items() if s.get("z") is not None}
+
+
+def selection_reference(reads: list[dict]) -> dict:
+    """Fixed percentile tables, measured on the readings of the reference period: importance, |risk tone|,
+    impact (largest |z| of the article among the articles that read a currency, and per currency among
+    the articles that read it), then the selection mean (importance and impact percentiles)."""
+    imp = [r["importance"] for r in reads]
+    risk = [abs(r["risk"]["score"]) for r in reads if r["risk"].get("score") is not None]
+    any_, by = [], defaultdict(list)
+    for r in reads:
+        z = _impacts(r)
+        if z:
+            any_.append(max(z.values()))
+        for c, v in z.items():
+            by[c].append(v)
+    ref = {"importance": _table(imp), "risk": _table(risk), "impact": _table(any_),
+           "impact_ccy": {c: _table(v) for c, v in by.items() if len(v) >= SEL_MIN_REF}, "articles": len(reads)}
+    ref["sel"] = _table([(_pct(ref["importance"], r["importance"]) + _impact_pct(r, ref, None)) / 2 for r in reads])
+    return ref
+
+
+def _impact_pct(read: dict, ref: dict, legs: Optional[list[str]]) -> int:
+    """Percentile of the impact: the largest |z| (legs None) or that of the currencies of the ticker; 0 if not read."""
+    z = _impacts(read)
+    if legs is None:
+        return _pct(ref["impact"], max(z.values())) if z else 0
+    ps = [_pct(ref["impact_ccy"].get(c) or ref["impact"], z[c]) for c in legs if c in z]
+    return max(ps) if ps else 0
+
+
+def selection(read: Optional[dict], ref: Optional[dict], legs: Optional[list[str]] = None) -> Optional[dict]:
+    """Rank of the article for reading (0-100, fixed reference): percentile of the mean of its importance
+    percentile and its impact percentile. legs = currencies of the ticker asked (None: any currency;
+    []: an asset the engine does not read, the importance alone). The risk tone is given, not counted:
+    measured on the labelled articles, it does not pick the important ones."""
+    if not read or not ref or read.get("status") != "ok":
+        return None
+    pi = _pct(ref["importance"], read["importance"])
+    rs = read.get("risk") or {}
+    pr = _pct(ref["risk"], abs(rs["score"])) if rs.get("score") is not None else None
+    if legs == []:
+        return {"sel": pi, "importance": pi, "impact": None, "risk": pr}
+    pk = _impact_pct(read, ref, legs)
+    return {"sel": _pct(ref["sel"], (pi + pk) / 2), "importance": pi, "impact": pk, "risk": pr}
+
+
+def reference_reads(db) -> Optional[dict]:
+    """Tables of the scale's reference period (model meta norm from / to), readings of the current model;
+    cached per model."""
+    m = get_model()
+    if _SEL["key"] == m.id:
+        return _SEL["ref"]
+    from .models import Paper
+    norm = m.meta.get("norm") or {}
+    q = db.query(Paper.news_read).filter(Paper.news_read.isnot(None))
+    if norm.get("from"):
+        q = q.filter(Paper.published_date >= datetime.fromisoformat(norm["from"]))
+    if norm.get("to"):
+        q = q.filter(Paper.published_date < datetime.fromisoformat(norm["to"]) + timedelta(days=1))
+    reads = [r for (r,) in q if isinstance(r, dict) and r.get("status") == "ok" and r.get("model") == m.id]
+    ref = selection_reference(reads) if len(reads) >= 500 else None
+    if ref:
+        ref.update({"from": norm.get("from"), "to": norm.get("to"), "model": m.id})
+    _SEL.update(key=m.id, ref=ref)
+    return ref
+
+
 def _key(t: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()[:70]
 

@@ -269,3 +269,51 @@ def test_reading_pass_never_asks_a_paywall_and_stops_on_a_blocked_site(db, monke
 def test_a_cookie_wall_is_not_the_article():
     assert not R.matches_title("Fed raises rates again", "Please accept cookies to continue on this site")
     assert R.matches_title("Fed raises rates again", "The Fed raises its policy rate")
+
+
+# --- rang de sélection des articles à lire -----------------------------------------------------------
+def _rd(imp, risk=0.0, fx=None):
+    return {"status": "ok", "importance": imp, "risk": {"score": risk}, "fx": {c: {"z": z} for c, z in (fx or {}).items()}}
+
+
+def _ref():
+    import random
+    rnd = random.Random(0)
+    reads = []
+    for i in range(2000):
+        fx = {}
+        if i % 2:
+            fx[rnd.choice(["USD", "EUR"])] = rnd.uniform(-3, 3)
+        reads.append(_rd(rnd.uniform(0, 100), rnd.uniform(-1, 1), fx))
+    return E.selection_reference(reads)
+
+
+def test_selection_counts_importance_and_impact_not_risk():
+    ref = _ref()
+    a = E.selection(_rd(95, 0.0, {"USD": 2.5}), ref)
+    b = E.selection(_rd(95, 0.99, {"USD": 2.5}), ref)
+    c = E.selection(_rd(95, 0.0), ref)
+    assert a["sel"] == b["sel"] and b["risk"] > a["risk"]          # tone given, not counted
+    assert a["sel"] > c["sel"] and c["impact"] == 0                 # no currency read: no impact
+    assert a["sel"] >= 90 and 0 <= c["sel"] <= 100
+
+
+def test_selection_ticker_legs():
+    ref = _ref()
+    r = _rd(80, 0.2, {"EUR": 2.0})
+    assert E.selection(r, ref, ["USD"])["impact"] == 0
+    assert E.selection(r, ref, ["EUR", "USD"])["impact"] > 50
+    s = E.selection(r, ref, [])                                     # asset the engine does not read
+    assert s["impact"] is None and s["sel"] == s["importance"]
+    assert E.selection({"status": "erreur"}, ref) is None and E.selection(r, None) is None
+
+
+def test_ticker_legs():
+    from backend import artcatalog as ac
+    assert ac.ticker_legs("EURUSD") == (["EUR", "USD"], "EUR/USD")
+    assert ac.ticker_legs("eur/usd") == (["EUR", "USD"], "EUR/USD")
+    assert ac.ticker_legs("JPY") == (["JPY"], None)
+    assert ac.ticker_legs("DXY") == (["USD"], "DXY")
+    assert ac.ticker_legs("NAS100") == ([], "NDX")
+    assert ac.ticker_legs("XAUUSD") == ([], "XAU/USD")
+    assert ac.ticker_legs(None) == (None, None)
