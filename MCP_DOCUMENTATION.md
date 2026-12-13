@@ -421,16 +421,19 @@ score comes from the news engine (`backend/newsengine.py`).
 | `min_score` | number |  | 0-100, default 0 (every article) |
 | `types` | string |  | comma-separated subset of the types below |
 | `zone` | string |  | keep articles naming this zone (USD EUR GBP JPY CHF CAD AUD NZD CNY…) |
-| `collapse` | boolean |  | one line per duplicate group (best score), other refs in `also` |
+| `collapse` | boolean |  | one line per duplicate group (best rank), other refs in `also` |
+| `ticker` | string |  | `USD`, `EURUSD`, `DXY`: impact measured on those currencies, articles about them; `NAS100`, `XAUUSD`, `WTI`…: articles naming the asset, importance alone |
+| `min_sel` | number |  | 0-100, default 0; 85 = top 15 % of the reference flow |
 | `limit` | integer |  | ≤ 6000, default all; `coverage.truncated` counts what was cut |
 | `end` | date-time |  | window end, UTC (default now); point-in-time cut on `available_at` |
 
-**CSV columns** (sorted by score then date; the members of a duplicate group are adjacent):
+**CSV columns** (sorted by `sel`, then score, then date; the members of a duplicate group are adjacent):
 
 | Column | Meaning |
 |---|---|
 | `rank` | position |
 | `ref` | `RP-xxxxxxxx`, give it to `paper_fulltext` |
+| `sel` | rank for reading 0-100 (below) |
 | `score` | importance 0-100 (below) |
 | `type` | `data` release · `cb` central bank · `policy` fiscal / political / trade · `flows` risk, positioning · `supply` commodity supply · `geo` geopolitics · `opinion` signed view (bank / fund research, outlook, preview, price forecast) · `market` market move · `research` working paper · `company` single company · `other` |
 | `themes` | 3 most probable themes with their probability |
@@ -452,6 +455,22 @@ article not read yet gets a stand-in (cosine to prototype sentences, `score_basi
 scale). `fx` gives the direction of each currency named, `read` the status and what was read. Dataset
 listings (Eurostat "Dataset: updated structure") get 0. A ranking aid: the reading LLM decides.
 
+**Rank for reading (`sel`).** Each article gets three percentiles against a fixed reference (the
+readings of the current model over the period of its scale, `coverage.selection`): importance,
+impact (largest `|z|` among the currencies read; with `ticker`, the `|z|` of its currencies, 0 when
+none is read) and risk tone (`|score|`). `sel` is the percentile of the mean of the first two;
+`pcts` gives all three. Fixed reference: `sel` 85 means the same thing every day (top 15 % of the
+flow). An asset the engine does not read (index, gold, oil): importance alone, `pcts.impact` null.
+
+The risk tone is shown, not counted. Measured on 823 labelled articles (human importance ≥ 60 = important,
+17 % of them): top 15 % by importance alone, 49 % important;
+by importance and impact, 47 %, every one of them about a currency; by importance, impact and risk
+tone, 37 %; by risk tone alone, 18 %. The importance head was trained on these labels: its figures
+are in-sample and flatter it; the gap with the tone is too wide to come from that alone.
+
+For a daily: `hours=24&min_sel=85&collapse=true&limit=30`. A weekday holds 100 to 180 events at
+85 or more (one line per event), a weekend day about 10 to 20: the limit keeps the best.
+
 **Duplicates.** Same title, or cosine to the group's *first* report ≥ 0.85 (≥ 0.60 when the two
 titles share a number such as `2.2%`, ≥ 0.75 when their article sheets share a group), within
 48 h. Comparing with the first report only avoids chains of loosely related headlines.
@@ -459,7 +478,7 @@ titles share a number such as `2.2%`, ≥ 0.75 when their article sheets share a
 **If Ollama is down** the catalogue still answers (by date), `score` empty and
 `coverage.embed_error` set.
 
-Example: `GET /mcp/articles_catalog?hours=24&format=csv`, then
+Example: `GET /mcp/articles_catalog?hours=24&format=csv&min_sel=85&collapse=true&limit=30`, then
 `GET /mcp/paper_fulltext?paper_id=RP-xxxxxxxx` for each pick.
 
 ### 26. News engine: `GET /mcp/news_zones`, `GET /mcp/news_pulse`, `GET /mcp/news_engine`, `POST /mcp/news_score`

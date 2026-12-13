@@ -346,7 +346,7 @@ class TestRoute:
         r = client.get("/mcp/articles_catalog", params={"format": "csv"})
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
         lines = r.text.strip().split("\n")
-        assert lines[0].startswith("rank,ref,score,type") and len(lines) == 3
+        assert lines[0].startswith("rank,ref,sel,score,type") and len(lines) == 3
         assert r.headers["x-articles"] == "2"
 
     def test_bad_params(self, client):

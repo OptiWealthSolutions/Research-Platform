@@ -477,13 +477,15 @@ CAPABILITIES = {c.name: c for c in [
     _cap("news_zones", "Direction of each currency in the news (Qwen3 news engine): net with its 95 % confidence interval [lo ; hi], sign (+1 / -1 only when the interval leaves zero out, 0 = not established), risk tone, coverage (read / paywall), score-tone errors, articles that carry it, daily history.", {"hours": {"type": "number"}}),
     _cap("news_pulse", "Net direction of each currency over the last 24 hours, hour by hour, with its 95 % interval, its distance to its own past in standard deviations (z) and the extremes (|z| >= 2, sign established). Describes the news; measured link with prices: same day only, nothing on the next day.", {"days": {"type": "number"}}),
     _cap("news_engine", "News engine health: articles read, scored, in error, cross-validated measures of the model.", {"days": {"type": "number"}}),
-    _cap("articles_catalog", "Every article of the last N hours (default 24), one line each, for an LLM to pick the 20-40 worth reading in full: ref, title, url, date, source / category, type (data, cb, policy, flows, supply, geo, opinion, market, research, company, other), zones, assets, text access (full / abstract / gated / unread) and length, macro relevance score 0-100 from Qwen embeddings with the 3 nearest themes, duplicate group. Sorted by score then date, duplicates adjacent. Then read the picks with paper_fulltext.",
+    _cap("articles_catalog", "Every article of the last N hours (default 24), one line each, for an LLM to pick the ones worth reading in full: ref, title, url, date, source / category, type (data, cb, policy, flows, supply, geo, opinion, market, research, company, other), zones, assets, text access (full / abstract / gated / unread) and length, importance score 0-100 of the news engine with its themes, sel = rank for reading 0-100 against a fixed reference (importance and impact on the currencies, or on the ticker asked), pcts = percentiles of importance, impact and risk tone, duplicate group. Sorted by sel then score then date, duplicates adjacent. A daily: hours=24, min_sel=85, collapse=true (top 15 % of the flow, one line per event); then read the picks with paper_fulltext.",
          {"hours": {"type": "number", "description": "Window in hours, default 24, <= 168"},
           "format": {"type": "string", "enum": ["json", "csv"], "description": "csv: one short-column line per article, for an LLM"},
           "min_score": {"type": "number", "description": "0-100, default 0 (every article)"},
           "types": {"type": "string", "description": "Comma-separated subset of the types"},
           "zone": {"type": "string", "description": "Keep articles naming this zone (USD, EUR, GBP, JPY...)"},
-          "collapse": {"type": "boolean", "description": "One line per duplicate group (best score), other refs in `also`"},
+          "collapse": {"type": "boolean", "description": "One line per duplicate group (best rank), other refs in `also`"},
+          "ticker": {"type": "string", "description": "USD, EURUSD, DXY: impact on those currencies, articles about them; NAS100, XAUUSD, WTI…: articles naming the asset, importance alone"},
+          "min_sel": {"type": "number", "description": "0-100, default 0; 85 = top 15 % of the reference flow"},
           "limit": {"type": "integer", "description": "<= 2000, default all"},
           "end": {"type": "string", "format": "date-time", "description": "Window end, UTC (default now); cut on available_at."}}),
     _cap("article_brief", "One article's sheet: what was read (full / paywall / abstract), zones, assets, stances, items with exact quotes, novelty, importance.",
@@ -1016,6 +1018,7 @@ def mcp_articles_catalog(hours: float = Query(24, gt=0, le=24 * 7), format: str 
                          min_score: float = Query(0, ge=0, le=100), types: Optional[str] = None,
                          zone: Optional[str] = None, collapse: bool = False,
                          limit: Optional[int] = Query(None, ge=1, le=6000), end: Optional[datetime] = None,
+                         ticker: Optional[str] = Query(None, max_length=12), min_sel: float = Query(0, ge=0, le=100),
                          db: Session = Depends(get_db)):
     ts = [t.strip() for t in types.split(",") if t.strip()] if types else None
     if ts and any(t not in artcatalog.TYPE_HELP for t in ts):
@@ -1023,7 +1026,7 @@ def mcp_articles_catalog(hours: float = Query(24, gt=0, le=24 * 7), format: str 
     if zone and zone.upper() not in articlebriefs.ZONES:
         raise HTTPException(422, f"zone: one of {list(articlebriefs.ZONES)}")
     doc = artcatalog.build(db, hours=hours, end=_utc(end), min_score=min_score, types=ts, zone=zone,
-                           limit=limit, collapse=collapse)
+                           limit=limit, collapse=collapse, ticker=ticker, min_sel=min_sel)
     if format == "csv":
         cov = doc["coverage"]
         return PlainTextResponse(artcatalog.to_csv(doc), media_type="text/csv; charset=utf-8", headers={
