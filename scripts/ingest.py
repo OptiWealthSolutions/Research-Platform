@@ -16,7 +16,7 @@ from typing import Optional
 import requests
 import feedparser
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 from dateutil import parser as date_parser
 from datetime import datetime, timedelta
 import fcntl
@@ -523,6 +523,22 @@ def _fetch_rss_worker(item, cache, fresh=None):
     return source_name, url, f"err: {last_err}", None, meta
 
 
+def _is_gnews(url) -> bool:
+    return bool(url) and urlparse(url).netloc.endswith("news.google.com")
+
+
+def gnews_entry(entry, source_name):
+    """Google News search item: drop the « - Publisher » suffix (dedup against the publisher's own
+    feed, clean title for the engine) and the description, which only repeats the title as a link."""
+    pub = ((entry.get("source") or {}).get("title") or "").strip()
+    title = (entry.get("title") or "Untitled").strip()
+    for tail in {pub, pub.removesuffix(".com")} - {""}:
+        if title.endswith(f" - {tail}"):
+            title = title[: -len(tail) - 3].rstrip()
+            break
+    return title, "", pub or source_name
+
+
 def _insert_parsed_feed(db, source_name, feed, seen, seen_sigs):
     added = 0
     newest = []
@@ -546,12 +562,16 @@ def _insert_parsed_feed(db, source_name, feed, seen, seen_sigs):
         if tag_terms and not summary_txt:
             summary_txt = "Topics: " + ", ".join(tag_terms[:8])
 
+        title, authors = entry.get("title", "Untitled"), entry.get("author", source_name)
+        if _is_gnews(source_url):
+            title, summary_txt, authors = gnews_entry(entry, source_name)
+
         pub, precision = _parse_date(entry)
         if precision != "suspect":
             newest.append(pub)
         if add_paper(db, seen, seen_sigs,
-                     title=entry.get("title", "Untitled"),
-                     authors=entry.get("author", source_name),
+                     title=title,
+                     authors=authors,
                      abstract=summary_txt,
                      published_date=pub, precision=precision, source=source_name,
                      source_url=source_url, pdf_url=pdf_url,
