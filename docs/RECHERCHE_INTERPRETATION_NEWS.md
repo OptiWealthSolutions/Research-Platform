@@ -224,6 +224,10 @@ Chaque étape fixe sa mesure avant d'être construite.
 
 1. **Moteurs et sens (§3.1)** et **histoires (§3.3)** : le plus gros gain pour la lecture, avec nos embeddings actuels.
    Étiquettes : extraction Claude sur les 30 meilleurs articles par jour pendant deux à trois semaines, relue (§3.8).
+   **Fait le 2026-12-13** (`backend/drivers.py`, `/mcp/news_drivers`, MCP_DOCUMENTATION §27) : 13 moteurs, 1 432
+   articles étiquetés par Claude en une passe (pas encore relus par Léo), sens publié pour 5 moteurs (banque
+   centrale, inflation, activité, politique intérieure, énergie), chaleur contre le passé (une partie du §3.4),
+   histoires par similarité. Reste : relecture des étiquettes, géopolitique hors Moyen-Orient (moins de 50 exemples).
 2. **Chaleur des récits (§3.4)** et **surprise (§3.5)** : peu de code, les données sont déjà dans le Hub.
 3. **Table de transmission (§3.2)** relue par Léo, puis **analogues et taux de base (§3.6)** : ce qui relie enfin les
    news à `macroanalysis.md`.

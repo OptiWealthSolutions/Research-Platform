@@ -1049,3 +1049,15 @@ html, body { font-family: var(--ho-font); }
 .ne-rows li > span:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; } .ne-rows .msg { font-size: 11.5px; } .ne-rows em.fz { font-style: normal; color: var(--ho-faint); }
 .ne-rows .fix button { width: 24px; height: 20px; border: 1px solid var(--ho-line); margin-left: -1px; font-size: 9px; color: var(--ho-faint); }
 .ne-rows .fix button:hover, .ne-rows .fix button.on { color: var(--ho-ink); border-color: var(--ho-ink); position: relative; }
+
+/* moteurs de l'actualité */
+.dv-grid { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
+.dv-grid .ne-zone { border-bottom: 1px solid var(--ho-line); }
+.dv-grid .s b { font-weight: 500; color: var(--ho-ink); } .dv-grid .s b.hot { color: var(--ho-warn); }
+.dv-chip { color: var(--ho-ink); }
+.dv-stories { grid-column: span 2; }
+.dv-items { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; border-left: 1px solid var(--ho-line); font-size: 11.5px; color: var(--ho-muted); }
+.ne-arts .dv-items li { display: block; padding: 1px 0; border-top: 0; font-size: 11.5px; } .ne-arts .dv-items em { display: inline; }
+.dv-hist::before { top: auto; bottom: 0; }
+.dv-hist i { bottom: 0; } .dv-hist i.up, .dv-hist i.down { top: auto; bottom: 0; }
+.dv-read { margin: 4px 0 8px; }

@@ -499,7 +499,7 @@ contradictory `sentiment_score` / `sentiment_label` raises `ScoreToneMismatch`.
 | `news_zones?hours=48` | per currency: `net` with its 95 % interval `lo` / `hi` (`err` = half of it), `sign` (+1 / -1 only when the interval leaves zero out, 0 = sign not established), `label` (hausse, baisse, partagé, trop peu), `risk`, `coverage` (texts read, extracts, paywalls), `up` / `down` (articles that carry it), `themes` (share against its own past), `attention`, `history` by day, `vs_past` (10 days at least), `errors` |
 | `news_pulse?days=14` | per currency, hour by hour: `net` of the last 24 h, `lo` / `hi`, `sign`, `z` (distance to its own past in standard deviations, 10 days of past at least) and `extremes` (first hour beyond 2 standard deviations, sign established, with the headlines that carry it) |
 | `news_engine?days=7` | articles read, scored, in error, measures of the model in cross-validation |
-| `news_score` | body `{"items": [{"title", "text", "source"}]}`, 200 at most: the same reading for another project (the Hub) |
+| `news_score` | body `{"items": [{"title", "text", "source"}]}`, 200 at most: the same reading for another project (the Hub), drivers included |
 
 Also: `GET /api/papers/{id}/neighbours` (closest articles in our space), `POST /api/papers/{id}/label`
 (correction by the reader, weight 5 in the next training).
@@ -530,6 +530,76 @@ keeps the same value). No centring: the sign never changes. `pct` = rank of the 
 correlation +0.37 [+0.12 ; +0.61] on our articles (12 days), +0.38 [+0.24 ; +0.50] on the 2023 headlines (57 days).
 Next day: +0.10 [-0.09 ; +0.25] and -0.06 [-0.20 ; +0.08], not established. The engine describes a move, it does
 not announce one. To run again as the history grows: Hub, `scripts/news_vs_indices.py`.
+
+### 27. Drivers of the news: `GET /mcp/news_drivers`
+
+`backend/drivers.py`. An article does not move a price; the idea behind it does. Each article is read for
+its **drivers**, a closed list labelled by hand, each with a direction of its own:
+
+| Code | Driver | + | - | Zone |
+|---|---|---|---|---|
+| `cb` | central bank | tighter | easier | currency |
+| `inf` | inflation | hotter | cooler | currency |
+| `act` | activity | stronger | weaker | currency |
+| `fis` | budget and debt | slippage | consolidation | currency |
+| `pol` | domestic politics | instability | stabilisation | currency |
+| `fxi` | FX intervention | supports the currency | weakens it | currency |
+| `trade` | tariffs | tightening | easing | world |
+| `geo.me` | Middle East | escalation | de-escalation | world |
+| `nrj` | energy | tighter supply | ample supply | world |
+| `fin` | financial stability | stress | relief | world |
+
+`geo.ru`, `geo.as`, `geo.ot` exist in the list but are left out of the model (fewer than 50 labelled examples).
+**The direction is that of the driver, never that of a price.**
+
+Reading: presence = logistic regression per driver on the article vector (threshold chosen out of fold on F1),
+3 drivers at most per article. Direction = one question per driver and zone, embedded like the currency
+question ("Does this financial news point to tighter monetary policy in the US dollar (USD) area, to easier
+monetary policy, or to neither?"), read by a 3-class head and a ridge head: they must agree, otherwise the
+reading is an `error`, as for currencies. **A direction is published only for a driver whose direction beats
+the constant answer out of fold (lower bound of the 95 % interval above the base rate)**; elsewhere the
+reading carries `"sens": false` and no score.
+
+In each reading (`news_read.drivers`, `articles_catalog.articles[].drivers`, CSV column `drv`):
+`{"d": "cb", "z": "USD", "p": 0.97, "score": 0.8, "label": "positive", "check": 0.6}`. CSV: `cb.USD+` =
+central bank of the dollar tighter, `nrj-` = energy supply ampler, `geo.me` = Middle East, direction not read,
+`?` = unreadable.
+
+`news_drivers?hours=48` answers, per driver, hottest first:
+
+| Field | Meaning |
+|---|---|
+| `n`, `share` | events of the driver in the window (copies count once), share of the flow in % |
+| `past_share`, `past_windows`, `heat_z` | its share in the past windows of the same length (21 days), and the distance in standard deviations; a share, not a count: weekends do not cool everything |
+| `direction_read` | true when the direction of this driver is published |
+| `net`, `zones` | net direction of the driver with its 95 % interval (weight importance x probability x 0.5^(age / 24 h), clustered by 6-hour subject and by outlet), by zone for zoned drivers |
+| `stories` | articles of one driver whose vector stays close to the story's centre (cosine >= 0.70): title of the best source, `media` (distinct outlets), `articles`, `tier`, `first` / `last`, `last_12h`, `novelty` (1 - highest similarity with the 7 previous days), `items`, `direction` |
+| `history` | events and net by day |
+
+Also `measures` (out-of-fold measures of the model, below), `model`, `trained_at`, `left_out`, `method`.
+
+**Training.** `scripts/train_drivers.py` prints the measures; `--save` writes a local trial model
+(`data/newsengine/drivers.npz`, read first), `--publish` writes `backend/newsengine_data/drivers.npz`.
+Labels: `backend/newsengine_data/driver_labels.json`, 1 432 articles of 2026-11-25 to 2026-12-13 (1 157 drawn at
+random, 275 picked by keywords for the rare drivers), one annotator (Claude), not yet reviewed by Léo.
+Measures of model `drv:6d1877bc`, 5 folds x 4 seeds, 95 % intervals resampled by article:
+
+| Driver | Presence AUC | Precision | Recall | Direction right | Constant answer | Direction |
+|---|---|---|---|---|---|---|
+| cb | 0.976 | 0.81 | 0.88 | 0.79 [0.74 ; 0.83] | 0.68 | published |
+| inf | 0.978 | 0.69 | 0.81 | 0.77 [0.68 ; 0.85] | 0.43 | published |
+| act | 0.972 | 0.78 | 0.78 | 0.72 [0.65 ; 0.79] | 0.56 | published |
+| pol | 0.983 | 0.81 | 0.81 | 0.71 [0.62 ; 0.78] | 0.56 | published |
+| nrj | 0.993 | 0.88 | 0.85 | 0.75 [0.66 ; 0.84] | 0.56 | published |
+| geo.me | 0.991 | 0.78 | 0.87 | 0.75 [0.64 ; 0.85] | 0.68 | not established |
+| fis | 0.984 | 0.80 | 0.74 | 0.57 | 0.51 | not established |
+| fxi | 0.996 | 0.96 | 0.88 | 0.63 | 0.59 | not established |
+| trade | 0.989 | 0.82 | 0.82 | 0.59 | 0.52 | not established |
+| fin | 0.964 | 0.63 | 0.62 | 0.73 | 0.72 | not established |
+
+All drivers: direction right 0.72 [0.69 ; 0.75] against 0.51, opposite sign 4.8 %. Zone found 0.94 [0.92 ; 0.96]
+(748 pairs). Limits: the keyword draw raises the prevalence of rare drivers; thresholds and C chosen out of fold
+(slightly optimistic); December 2026 is a hiking period, so `cb+` dominates the labels.
 
 ## Legacy aliases
 

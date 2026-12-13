@@ -253,6 +253,32 @@ const signed = (v, d = 2) => {
 const toneCls = (lbl) => (lbl === 'positive' ? 'up' : lbl === 'negative' ? 'down' : lbl === 'error' ? 'err' : '');
 const toneArrow = (lbl) => (lbl === 'positive' ? '\u25B2' : lbl === 'negative' ? '\u25BC' : '=');
 
+// moteurs de l'actualité (backend/drivers.py) : nom, sens + et sens -
+const DRV = {
+    cb: ['Banque centrale', 'restrictive', 'accommodante'], inf: ['Inflation', 'plus chaude', 'plus froide'],
+    act: ['Activité', 'plus forte', 'plus faible'], fis: ['Budget et dette', 'dérapage', 'consolidation'],
+    pol: ['Politique intérieure', 'instabilité', 'stabilisation'], fxi: ['Intervention de change', 'soutien de la devise', 'devise affaiblie'],
+    trade: ['Droits de douane', 'durcissement', 'apaisement'], 'geo.me': ['Moyen-Orient', 'escalade', 'désescalade'],
+    'geo.ru': ['Russie-Ukraine', 'escalade', 'désescalade'], 'geo.as': ['Chine-Taïwan-Corée', 'escalade', 'désescalade'],
+    'geo.ot': ['Autres conflits', 'escalade', 'désescalade'], nrj: ['Énergie', 'offre tendue', 'offre abondante'],
+    fin: ['Stabilité financière', 'tension', 'détente'],
+};
+const drvName = (d) => (DRV[d] ? DRV[d][0] : d);
+// le sens est celui du moteur (banque centrale plus restrictive...), jamais celui d'un prix
+function drvWord(x) {
+    if (x.sens === false || x.label == null) return x.sens === false ? 'sens non mesuré' : 'illisible';
+    if (x.label === 'error') return 'illisible';
+    const w = DRV[x.d] || [x.d, '+', '-'];
+    return x.label === 'positive' ? w[1] : x.label === 'negative' ? w[2] : 'sans sens net';
+}
+function drvChip(x) {
+    const zone = x.z && x.z !== 'GLB' ? ` ${x.z}` : '';
+    const cls = x.label === 'error' ? 'err' : '';
+    const arrow = x.label === 'positive' ? '\u25B2 ' : x.label === 'negative' ? '\u25BC ' : '';
+    const t = `${drvName(x.d)}${zone} : ${drvWord(x)}${x.score != null ? ` (${signed(x.score)})` : ''} · probabilité ${Math.round(100 * x.p)} %`;
+    return `<span class="ne-chip dv-chip ${cls}" title="${esc(t)}">${arrow}${esc(drvName(x.d))}${esc(zone)}</span>`;
+}
+
 function basisOf(p) {
     const rd = p.news_read;
     if (!rd) return 'Pas encore lu';
@@ -278,7 +304,8 @@ function readChips(p) {
     if (r.label === 'error') fx.push(`<span class="ne-chip err" title="${esc(r.error || '')}">Risque erreur</span>`);
     else if (r.label === 'positive' || r.label === 'negative') fx.push(`<span class="ne-chip ${toneCls(r.label)}" title="Ton du risque ${signed(r.score)}">Risque ${signed(r.score, 1)}</span>`);
     const th = rd.themes && rd.themes[0];
-    return `${th ? `<span class="ne-chip">${esc(themeFr(th.theme))}</span>` : ''}${fx.join('')}<span class="ne-basis${rd.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span>`;
+    const dv = (rd.drivers || []).map(drvChip).join('');
+    return `${dv || (th ? `<span class="ne-chip">${esc(themeFr(th.theme))}</span>` : '')}${fx.join('')}<span class="ne-basis${rd.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span>`;
 }
 
 function sentimentChip(p) {
@@ -525,6 +552,7 @@ async function refreshAll(spin) {
         await Promise.all([
             state.tab === 'quant' ? loadQuantPapers() : loadPapers(),
             loadMarketSentiment(),
+            loadDrivers(),
             loadBoard(),
             loadStats(),
         ]);
@@ -669,6 +697,82 @@ function zoneDetail(z, b) {
             ${(z.errors || []).length ? `<h4>En erreur</h4><ul class="ne-arts">${z.errors.map(e => `<li class="wide"><div>${esc(e.title)}<em class="err">${esc(e.error || '')}</em></div></li>`).join('')}</ul>` : ''}
             <button class="f-btn" data-region="${esc(REGION_OF[z.zone] || '')}">Filtrer le flux</button></div>
         <details class="ne-method"><summary>Méthode</summary><ul>${Object.values(b.method || {}).map(m => `<li>${esc(m)}</li>`).join('')}</ul></details>
+    </div>`;
+}
+
+/* Moteurs de l'actualité (48 h) : chaleur contre leur propre passé, sens du moteur quand il est mesuré, histoires. */
+let drvOpen = null;
+async function loadDrivers() {
+    const el = $('drivers-strip');
+    if (!el) return;
+    try {
+        const r = await fetch(`${API}/news/drivers?hours=48`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const b = await r.json();
+        if (b.ok === false) throw new Error(b.error);
+        renderDrivers(el, b);
+    } catch (e) {
+        el.innerHTML = `<div class="ne-foot err">Moteurs indisponibles : ${esc(e.message)}</div>`;
+    }
+}
+
+const heatTxt = (z) => (z == null ? 'n/d' : `${signed(z, 1)} σ`);
+
+function renderDrivers(el, b) {
+    el.innerHTML = `
+        <div class="ne-zones dv-grid">${b.drivers.map(r => {
+            const n = r.net || {}, cls = ZONE_CLS[n.label] || '';
+            return `<button class="ne-zone${drvOpen === r.driver ? ' on' : ''}" data-d="${esc(r.driver)}">
+                <span class="k"><b>${esc(r.name)}</b><em>${r.n}</em></span>
+                <span class="s">chaleur <b class="${r.heat_z != null && r.heat_z >= 2 ? 'hot' : ''}">${heatTxt(r.heat_z)}</b> · ${r.share} % du flux</span>
+                ${r.direction_read ? `<span class="v ${cls}">${n.net != null ? signed(n.net) : 'n/d'}</span>${ciBar(n.net, n.lo, n.hi, cls)}
+                    <span class="s">${n.sign ? esc(n.net > 0 ? r.plus : r.minus) : esc(SIGN_FR[n.label] || n.label || 'n/d')}</span>`
+                    : '<span class="s none">sens non mesuré</span>'}
+            </button>`;
+        }).join('')}</div>
+        <div class="ne-foot"><b>Moteurs de l'actualité, ${b.hours} h</b><span>${b.events} actualités</span>
+            <span>chaleur = part du flux contre ses ${b.history_days} jours passés</span><span>modèle ${esc(b.model)}</span></div>
+        <div id="dv-detail"></div>`;
+    const open = () => {
+        const r = b.drivers.find(x => x.driver === drvOpen), d = $('dv-detail');
+        el.querySelectorAll('.ne-zone').forEach(x => x.classList.toggle('on', x.dataset.d === drvOpen));
+        d.innerHTML = r ? driverDetail(r, b) : '';
+    };
+    el.querySelectorAll('.ne-zone').forEach(btn => btn.addEventListener('click', () => {
+        drvOpen = drvOpen === btn.dataset.d ? null : btn.dataset.d;
+        open();
+    }));
+    open();
+}
+
+// mesure hors échantillon : [valeur, borne basse, borne haute] de l'IC à 95 %
+const ciM = (v) => (Array.isArray(v) ? `${v[0].toFixed(2)} <em>[${v[1].toFixed(2)} ; ${v[2].toFixed(2)}]</em>` : v != null ? Number(v).toFixed(2) : 'n/d');
+
+function driverDetail(r, b) {
+    const m = (b.measures || {})[r.driver] || {};
+    const story = (s) => `<li class="wide"><div><a href="${esc(/^https?:/i.test((s.items[0] || {}).url || '') ? s.items[0].url : '#')}" target="_blank" rel="noopener">${esc(s.title)}</a>
+        <em>${s.media} média${s.media > 1 ? 's' : ''} · ${s.articles} article${s.articles > 1 ? 's' : ''} · ${esc(s.zones.join(' '))} · ${esc(fmtDateTime(s.first))} à ${esc(fmtDateTime(s.last))}
+        ${s.last_12h ? ` · ${s.last_12h} sur 12 h` : ''}${s.novelty != null ? ` · nouveauté ${s.novelty.toFixed(2)}` : ''}
+        ${s.direction && s.direction.net != null ? ` · <span class="${ZONE_CLS[s.direction.label] || ''}">${signed(s.direction.net)}</span>` : ''}</em>
+        ${s.items.length > 1 ? `<ul class="dv-items">${s.items.slice(1).map(i => `<li>${esc(i.title)} <em>${esc(i.source)}</em></li>`).join('')}</ul>` : ''}</div></li>`;
+    const h = r.history || [], max = Math.max(1, ...h.map(d => d.n));
+    const zones = (r.zones || []).map(z => `<li><span>${esc(z.zone)} <em>${z.n}</em></span><span class="${ZONE_CLS[z.label] || ''}">${signed(z.net)} <em>${ciTxt(z)}</em></span></li>`).join('');
+    return `<div class="ne-detail">
+        <div class="dv-stories"><h4>Histoires</h4><ul class="ne-arts">${r.stories.length ? r.stories.map(story).join('') : '<li class="none">Aucune actualité de ce moteur sur la fenêtre.</li>'}</ul></div>
+        <div><h4>Mesure</h4><ul class="ne-facts">
+            <li><span>Actualités</span><span>${r.n} <em>${r.share} % du flux</em></span></li>
+            <li><span>Part habituelle</span><span>${r.past_share != null ? `${r.past_share} %` : 'n/d'} <em>${r.past_windows} fenêtres</em></span></li>
+            <li><span>Chaleur</span><span>${heatTxt(r.heat_z)}</span></li>
+            ${r.direction_read ? `<li><span>Sens net</span><span>${signed((r.net || {}).net)} <em>${ciTxt(r.net)}</em></span></li>
+                <li><span>+ / −</span><span>${esc(r.plus)} / ${esc(r.minus)}</span></li>` : '<li><span>Sens</span><span>non mesuré : le modèle ne bat pas la réponse constante</span></li>'}
+            <li><span>Repérage, AUC</span><span>${m.auc != null ? m.auc.toFixed(3) : 'n/d'} <em>${m.n || 0} exemples</em></span></li>
+            <li><span>Précision</span><span>${ciM(m.precision)}</span></li>
+            <li><span>Rappel</span><span>${ciM(m.recall)}</span></li>
+            ${m.direction_ok != null ? `<li><span>Sens juste</span><span>${ciM(m.direction_ok)} <em>contre ${Number(m.base).toFixed(2)} constant</em></span></li>` : ''}</ul>
+            <p class="ne-note">Mesures hors échantillon (validation croisée), intervalle à 95 %.</p>
+            ${zones ? `<h4>Par zone</h4><ul class="ne-facts">${zones}</ul>` : ''}
+            <h4>Jour par jour</h4><div class="ne-hist dv-hist">${h.map(d => `<span title="${esc(d.date)} : ${d.n} actualités${d.net != null ? `, sens ${signed(d.net)}` : ''}"><i class="${d.net == null ? 'flat' : d.net >= 0 ? 'up' : 'down'}" style="height:${(d.n / max * 100).toFixed(1)}%"></i></span>`).join('')}</div></div>
+        <details class="ne-method"><summary>Méthode</summary><ul>${Object.values(b.method || {}).map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>
     </div>`;
 }
 
@@ -877,6 +981,8 @@ function readingHtml(p) {
     const th = (rd.themes || []).map(t => `${themeFr(t.theme)} ${Math.round(t.p * 100)} %`).join(' · ');
     return `<div class="section-label">LECTURE DU MOTEUR <span class="ne-basis${rd.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span></div>
         <div class="ne-read"><p class="ne-note">${esc(th)}${rd.pct != null ? ` · importance au-dessus de ${rd.pct} % des articles` : ''}</p>
+            ${(rd.drivers || []).length ? `<ul class="ne-facts dv-read">${rd.drivers.map(x => `<li><span>${esc(drvName(x.d))}${x.z && x.z !== 'GLB' ? ` <em>${esc(x.z)}</em>` : ''} <em>${Math.round(100 * x.p)} %</em></span>
+                <span class="${x.label === 'error' ? 'err' : ''}">${esc(drvWord(x))}${x.score != null ? ` <em>${signed(x.score)}</em>` : ''}</span></li>`).join('')}</ul>` : ''}
             <ul class="ne-rows">${Object.entries(rd.fx || {}).map(([c, s]) => row(c, c, s)).join('')}${row('risk', 'Risque', rd.risk || {})}</ul>
             <p class="ne-note" id="ne-fix-hint">Lecture fausse ? Cliquer sur le bon sens : la correction compte cinq fois plus au prochain entraînement.</p></div>
         <div class="section-label">ARTICLES PROCHES</div><ul class="ne-arts" id="ne-near"><li class="none">Recherche...</li></ul>`;
