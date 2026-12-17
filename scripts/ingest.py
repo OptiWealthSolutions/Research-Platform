@@ -469,6 +469,25 @@ def _impersonated(url, hdrs):
         return None
 
 
+_RSS_HEADERS = {
+    "User-Agent": "HoracleResearch/1.0 (+https://horacle.local)",
+    "Accept": "application/rss+xml, application/xml, text/xml, */*",
+}
+
+
+def _rss_fallback_get(url: str, meta: dict, conditional: bool):
+    """Repli avec User-Agent lecteur RSS standard pour les flux qui bloquent les UA navigateur."""
+    hdrs = dict(_RSS_HEADERS)
+    if conditional and meta.get("etag"):
+        hdrs["If-None-Match"] = meta["etag"]
+    if conditional and meta.get("last_modified"):
+        hdrs["If-Modified-Since"] = meta["last_modified"]
+    try:
+        return requests.get(url, headers=hdrs, timeout=22)
+    except Exception:
+        return None
+
+
 def _fetch_rss_worker(item, cache, fresh=None):
     source_name, url = item
     hdrs = dict(get_headers())
@@ -494,22 +513,35 @@ def _fetch_rss_worker(item, cache, fresh=None):
                     raise e
             if resp.status_code in (403, 429) or resp.status_code >= 500:
                 # CDN fingerprinting of python-requests (RBA, BLS, DNB…) or a
-                # front end answering 503 to it (SNB): retry as Chrome
+                # front end answering 503 to it (SNB): retry as Chrome, puis UA RSS
                 alt = _impersonated(url, hdrs)
                 if alt is not None and alt.status_code in (200, 304):
                     resp = alt
+                elif resp.status_code in (403, 429):
+                    rss_alt = _rss_fallback_get(url, meta, conditional)
+                    if rss_alt is not None and rss_alt.status_code in (200, 304):
+                        resp = rss_alt
             if resp.status_code == 304:
                 _record_success(source_name)
                 if meta.get("newest"):
                     SOURCE_FEED_NEWEST.setdefault(source_name, meta["newest"])
                 return source_name, url, "304", None, meta
             resp.raise_for_status()
+            parsed = feedparser.parse(resp.content)
+            if not parsed.entries:
+                # Certains CDN renvoient 200 HTML (challenge Akamai sur Japan Today, ou RNZ) aux UA navigateur
+                rss_alt = _rss_fallback_get(url, meta, conditional=False)
+                if rss_alt is not None and rss_alt.status_code == 200:
+                    alt_parsed = feedparser.parse(rss_alt.content)
+                    if alt_parsed.entries:
+                        resp = rss_alt
+                        parsed = alt_parsed
             new_meta = {
                 "etag": resp.headers.get("ETag") or meta.get("etag"),
                 "last_modified": resp.headers.get("Last-Modified") or meta.get("last_modified"),
             }
             _record_success(source_name)
-            return source_name, url, "200", feedparser.parse(resp.content), new_meta
+            return source_name, url, "200", parsed, new_meta
         except requests.exceptions.Timeout:
             last_err = f"timeout après {22 * (attempt + 1)}s"
         except requests.exceptions.HTTPError as e:
@@ -873,7 +905,7 @@ def run(do_analyze=True, days=30, only=None):
 
 def is_running() -> bool:
     try:
-        with open(_LOCK_PATH, "w") as f:
+        with open(_LOCK_PATH, "a+") as f:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             fcntl.flock(f, fcntl.LOCK_UN)
         return False
