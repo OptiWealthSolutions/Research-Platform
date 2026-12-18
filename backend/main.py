@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse, Response
 from . import models, schemas, analysis, reports, fxcalls, pdfscrape, quant, macrofacts, articlebriefs
 from . import sources as catalog
 from . import search as search_mod
-from . import netguard
+from . import netguard, respcache
 from . import newsengine
 from . import events as events_mod
 from . import mcp as mcp_mod
@@ -811,20 +811,20 @@ def set_paper_thesis(paper_id: str, req: ThesisUpdate, db: Session = Depends(get
 @app.get("/api/news/zones")
 def get_news_zones(hours: float = Query(48, gt=0, le=24 * 7), db: Session = Depends(get_db)):
     """Direction of each currency in the news, with its error (backend/newsengine.py)."""
-    return newsengine.zone_board(db, hours=hours)
+    return respcache.reply(f"zones:{hours}", lambda: newsengine.zone_board(db, hours=hours))
 
 
 @app.get("/api/news/pulse")
 def get_news_pulse(days: float = Query(14, gt=0, le=45), db: Session = Depends(get_db)):
     """Net of the last 24 hours, hour by hour, against its own past; extremes beyond 2 standard deviations."""
-    return newsengine.pulse(db, days=days)
+    return respcache.reply(f"pulse:{days}", lambda: newsengine.pulse(db, days=days))
 
 
 @app.get("/api/news/drivers")
 def get_news_drivers(hours: float = Query(48, gt=0, le=24 * 7), db: Session = Depends(get_db)):
     """Drivers of the news: heat, direction of the driver, stories (backend/drivers.py)."""
     from . import drivers
-    return drivers.board(db, hours=hours)
+    return respcache.reply(f"drivers:{hours}", lambda: drivers.board(db, hours=hours))
 
 
 @app.get("/api/news/engine")

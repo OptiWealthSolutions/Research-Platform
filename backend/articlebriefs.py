@@ -56,6 +56,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta
+from functools import lru_cache
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -217,6 +218,11 @@ def direction_written(direction: Optional[str], quote: str) -> bool:
 
 def zones_in_text(text: str) -> set[str]:
     """Zones named in a text: currency codes / words, countries, central banks."""
+    return set(_zones_in_text(text))
+
+
+@lru_cache(maxsize=12000)                  # the same articles are read again at every catalogue
+def _zones_in_text(text: str) -> frozenset[str]:
     out = set()
     for c in fxcalls._SINGLE_RE.findall(text):
         out.add(c)
@@ -228,7 +234,7 @@ def zones_in_text(text: str) -> set[str]:
         if geo and geo in mf.GEO_ZONE:
             out.add(mf.GEO_ZONE[geo])
     out.discard("CNH")
-    return {z for z in out if z in ZONES}
+    return frozenset(z for z in out if z in ZONES)
 
 
 # ---------------------------------------------------------------------------

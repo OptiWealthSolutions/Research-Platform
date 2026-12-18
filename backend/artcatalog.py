@@ -37,6 +37,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta
+from functools import lru_cache
 from typing import Optional
 
 import numpy as np
@@ -366,6 +367,11 @@ def _asset_res() -> list[tuple[str, "re.Pattern"]]:
 
 def assets_in(text: str) -> list[str]:
     """FX pairs, DXY, commodities and indices named in the text."""
+    return list(_assets_in(text))
+
+
+@lru_cache(maxsize=12000)                  # the same articles are read again at every catalogue
+def _assets_in(text: str) -> tuple[str, ...]:
     out: list[str] = []
     for a, b in fxcalls._PAIR_RE.findall(text):
         if a != b:
@@ -378,7 +384,7 @@ def assets_in(text: str) -> list[str]:
     for code, rx in _asset_res():
         if code not in out and rx.search(low):
             out.append(code)
-    return out
+    return tuple(out)
 
 
 def zones_of(paper, text: str) -> list[str]:

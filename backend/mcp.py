@@ -31,7 +31,7 @@ from sqlalchemy import and_, case, desc, func, or_
 from sqlalchemy.orm import Session, defer
 
 from . import events as ev
-from . import articlebriefs, artcatalog, embedding_engine, fulltext, fxcalls, macrofacts, models, schemas, search
+from . import articlebriefs, artcatalog, embedding_engine, fulltext, fxcalls, macrofacts, models, respcache, schemas, search
 from . import sources as catalog
 from .database import get_db
 from .timeutil import available_at, iso_z, utcnow
@@ -984,20 +984,20 @@ def mcp_article_brief(paper_id: str = Query(...), db: Session = Depends(get_db))
 @router.get("/mcp/news_zones")
 def mcp_news_zones(hours: float = Query(48, gt=0, le=24 * 7), db: Session = Depends(get_db)):
     from . import newsengine
-    return newsengine.zone_board(db, hours=hours)
+    return respcache.reply(f"zones:{hours}", lambda: newsengine.zone_board(db, hours=hours))
 
 
 @router.get("/mcp/news_pulse")
 def mcp_news_pulse(days: float = Query(14, gt=0, le=45), db: Session = Depends(get_db)):
     from . import newsengine
-    return newsengine.pulse(db, days=days)
+    return respcache.reply(f"pulse:{days}", lambda: newsengine.pulse(db, days=days))
 
 
 @router.get("/mcp/news_drivers")
 def mcp_news_drivers(hours: float = Query(48, gt=0, le=24 * 7), db: Session = Depends(get_db)):
     from . import drivers
     try:
-        return drivers.board(db, hours=hours)
+        return respcache.reply(f"drivers:{hours}", lambda: drivers.board(db, hours=hours))
     except Exception as e:                      # a bridge never raises: say what is missing
         return {"ok": False, "error": f"moteurs indisponibles : {type(e).__name__}"}
 
@@ -1035,8 +1035,12 @@ def mcp_articles_catalog(hours: float = Query(24, gt=0, le=24 * 7), format: str 
         raise HTTPException(422, f"types: subset of {list(artcatalog.TYPE_HELP)}")
     if zone and zone.upper() not in articlebriefs.ZONES:
         raise HTTPException(422, f"zone: one of {list(articlebriefs.ZONES)}")
-    doc = artcatalog.build(db, hours=hours, end=_utc(end), min_score=min_score, types=ts, zone=zone,
-                           limit=limit, collapse=collapse, ticker=ticker, min_sel=min_sel)
+    def build():
+        return artcatalog.build(db, hours=hours, end=_utc(end), min_score=min_score, types=ts, zone=zone,
+                                limit=limit, collapse=collapse, ticker=ticker, min_sel=min_sel)
+    if format == "json":
+        return respcache.reply(f"catalog:{hours}:{end}:{min_score}:{ts}:{zone}:{limit}:{collapse}:{ticker}:{min_sel}", build)
+    doc = build()
     if format == "csv":
         cov = doc["coverage"]
         return PlainTextResponse(artcatalog.to_csv(doc), media_type="text/csv; charset=utf-8", headers={
