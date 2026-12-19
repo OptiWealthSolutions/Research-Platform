@@ -1,4 +1,4 @@
-/* Horacle UI 1.7.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
+/* Horacle UI 1.8.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
    dans chaque projet). Injecte en haut de <body> la MÊME barre partout : marque et sections du desk.
    Une section mène soit à une vue de l'orchestrateur (:8700/#…), soit directement à une application.
    La section active est reconnue par le port (ou <script data-app="…">) et, dans l'orchestrateur, par l'ancre.
@@ -9,8 +9,8 @@
    1.4 : chaque menu reprend exactement les onglets de sa page (même ordre, mêmes noms) ; les applications
    externes sont en pied de menu, marquées ↗. Système devient Réglages, derrière la roue crantée à droite.
    Thème blanc / gris / noir / auto (html[data-ho-theme]) dans l'orchestrateur ; window.HoracleTheme.
-   1.5 : le Scoreboard rejoint le Desk ; Recherche devient un menu (Temps réel, Research Platform) ; Investissement
-   ouvre sur Portefeuille (plan du socle face au détenu). */
+   1.8 : Macro Research devient Research (Vue d'ensemble + Papers Research ; liens World Monitor, Horacle Hub,
+   Research Platform) ; Learning ne conserve que PolyGlot. */
 (function () {
   var ORCH = "http://127.0.0.1:8700/";
   var cs = document.currentScript;
@@ -40,34 +40,35 @@
   window.__horacleEco = true;
   // Thème : orchestrateur seulement (les autres applications n'ont pas encore de palette sombre)
   var THEME_KEY = "horacle.theme";
-  var dark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  function themeGet() { try { return localStorage.getItem(THEME_KEY) || "blanc"; } catch (e) { return "blanc"; } }
+  function themeGet() { try { return localStorage.getItem(THEME_KEY) || "auto"; } catch (e) { return "auto"; } }
   function themeApply() {
     var t = themeGet();
-    if (t === "auto") t = dark && dark.matches ? "noir" : "blanc";
+    if (t === "auto") {
+      var h = new Date().getHours();
+      t = (h >= 8 && h < 19) ? "blanc" : "noir";
+    }
     if (t === "blanc") delete document.documentElement.dataset.hoTheme;
     else document.documentElement.dataset.hoTheme = t;
   }
   window.HoracleTheme = {
     get: themeGet,
-    set: function (t) { try { if (t === "blanc") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch (e) { /* privé */ } themeApply(); },
+    apply: themeApply,
+    set: function (t) { try { if (t === "auto") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch (e) { /* privé */ } themeApply(); },
   };
   var ITEMS = [
     { id: "overview", label: "Dashboard", hash: "" },
-    { id: "macro", label: "Macro", ports: ["8000"], children: [
-      { id: "desk", label: "Desk", sub: "plan du jour, zones", hash: "macro/desk" },
-      { id: "theses", label: "Thèses", sub: "macro et tickers", hash: "macro/theses" },
-      { id: "daily", label: "Daily", sub: "note du jour", hash: "macro/daily" },
-      { id: "weekly", label: "Weekly", sub: "note de la semaine", hash: "macro/weekly" },
-      { id: "bilan", label: "Bilan", sub: "analyses jugées à terme", hash: "macro/bilan" },
-    ], apps: [{ id: "hub", label: "Horacle Hub", sub: ":8000 ↗", url: "http://127.0.0.1:8000/", ports: ["8000"] }] },
-    { id: "recherche", label: "Recherche", ports: ["3001", "8001"], children: [
-      { id: "veille", label: "Temps réel", sub: "squawk, calendrier", hash: "recherche/veille" },
-      { id: "alertes", label: "Alertes", sub: "boîte d'alertes", hash: "recherche/alertes" },
-      { id: "research", label: "Research Platform", sub: "articles, banques centrales", hash: "recherche/research" },
-    ], apps: [{ id: "research_app", label: "Research Platform", sub: ":3001 ↗", url: "http://127.0.0.1:3001/", ports: ["3001"] }] },
+    { id: "research", label: "Research", ports: ["8000", "3001", "8001"], children: [
+      { id: "research_home", label: "Vue d'ensemble", sub: "World Monitor, Hub, Papers", hash: "research/research_home" },
+      { id: "papers", label: "Papers Research", sub: "lecture active, PDF, notes", hash: "research/papers" },
+    ], apps: [
+      { id: "monitor_app", label: "World Monitor", sub: "/monitor ↗", url: ORCH + "monitor" },
+      { id: "hub", label: "Horacle Hub", sub: ":8000 ↗", url: "http://127.0.0.1:8000/", ports: ["8000"] },
+      { id: "research_app", label: "Research Platform", sub: ":3001 ↗", url: "http://127.0.0.1:3001/", ports: ["3001"] },
+    ] },
     { id: "trading", label: "Trading", children: [
+      { id: "desk", label: "Desk", sub: "positions, ticket, journal", hash: "trading/desk" },
       { id: "track", label: "Comptes live", sub: "MT5 du VPS", hash: "trading/track" },
+      { id: "trade_record", label: "Trade Record", sub: "FTMO réels", hash: "trading/trade_record" },
       { id: "fonds_propres", label: "Fonds propres", sub: "paniers", hash: "trading/fonds_propres" },
       { id: "edge", label: "Alpha & OOS", sub: "usure, OOS vierge", hash: "trading/edge" },
       { id: "thanos", label: "Thanos", sub: "backtests", hash: "trading/thanos" },
@@ -84,19 +85,22 @@
       { id: "doctrine_invest", label: "Doctrine", sub: "méthode", hash: "investissement/doctrine_invest" },
     ], apps: [{ id: "capitalis_app", label: "Capitalis", sub: ":3002 ↗", url: "http://127.0.0.1:3002/", ports: ["3002", "8003"] }] },
     { id: "perso", label: "Perso", children: [
+      { id: "agenda", label: "Agenda", sub: "calendrier, révisions, récurrences", hash: "perso/agenda" },
       { id: "taches", label: "Tâches", sub: "matrice, capture", hash: "perso/taches" },
       { id: "objectifs", label: "Objectifs", sub: "objectifs, habitudes", hash: "perso/objectifs" },
       { id: "activity", label: "Productivité", sub: "temps, livrables", hash: "perso/activity" },
       { id: "apply", label: "Apply Tracker", sub: "candidatures", hash: "perso/apply" },
     ], apps: [{ id: "apply_app", label: "Apply Tracker", sub: ":8002 ↗", url: "http://127.0.0.1:8002/", ports: ["8002", "5173"] }] },
-    { id: "learning", label: "Learning", children: [
-      { id: "apprendre", label: "Apprendre", sub: "sujets, plan, cartes", hash: "learning/apprendre" },
-      { id: "polyglot", label: "PolyGlot", sub: "FR → EN / ES", hash: "learning/polyglot" },
-    ] },
+    { id: "learning", label: "Learning", hash: "learning" },
   ];
   var GEAR = { id: "reglages", label: "Réglages", hash: "reglages" };
   // Ancres de l'orchestrateur → id d'item ou de sous-item ; les enfants s'ajoutent d'eux-mêmes plus bas.
-  var ALIAS = { "": "overview", overview: "overview", digest: "overview", hub: "macro", hubdaily: "daily", analyses: "theses", guide: "theses", scoreboard: "desk", modeles: "desk",
+  var ALIAS = { "": "overview", overview: "overview", digest: "overview",
+    macro: "research", research: "research", research_home: "research_home", hub: "research",
+    theses: "research_home", analyses: "research_home", recherche: "research_home", memoire: "research_home",
+    hubdaily: "research_home", daily: "research_home", weekly: "research_home", fil: "research_home", bilan: "research_home",
+    guide: "research_home", scoreboard: "research_home", modeles: "research_home", veille: "research_home", alertes: "research_home", news: "research_home",
+    papers: "papers", apprendre: "papers", polyglot: "learning",
     live: "track", strategies: "edge",
     vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
     reglages: "reglages", systeme: "reglages", general: "reglages", variables: "reglages", surveillance: "reglages",
@@ -113,7 +117,6 @@
   var inOrch = port === "8700" || me === "orchestrator";
   if (inOrch) {
     themeApply();
-    if (dark && dark.addEventListener) dark.addEventListener("change", themeApply);
   }
   function current() {
     if (inOrch) {
@@ -137,7 +140,7 @@
     bar.className = "ho-eco";
     bar.setAttribute("role", "navigation");
     bar.setAttribute("aria-label", "Écosystème Horacle");
-    var html = '<a class="ho-mark" href="' + (inOrch ? "#overview" : ORCH) + '" title="Horacle Orchestrator"><i></i>HORACLE</a><span class="ho-eco-sep"></span><nav class="ho-eco-nav">';
+    var html = '<a class="ho-mark" href="' + (inOrch ? "#overview" : ORCH) + '" title="UMAMI : orchestrateur de l\'écosystème Horacle"><i></i>UMAMI</a><span class="ho-eco-sep"></span><nav class="ho-eco-nav">';
     ITEMS.forEach(function (i) {
       if (i.children && i.children.length) {
         html += '<div class="ho-dd" data-ho-group="' + i.id + '">' +
