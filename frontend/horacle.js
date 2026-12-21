@@ -1,4 +1,4 @@
-/* Horacle UI 1.8.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
+/* Horacle UI 1.8.1 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
    dans chaque projet). Injecte en haut de <body> la MÊME barre partout : marque et sections du desk.
    Une section mène soit à une vue de l'orchestrateur (:8700/#…), soit directement à une application.
    La section active est reconnue par le port (ou <script data-app="…">) et, dans l'orchestrateur, par l'ancre.
@@ -57,13 +57,15 @@
   };
   var ITEMS = [
     { id: "overview", label: "Dashboard", hash: "" },
-    { id: "research", label: "Research", ports: ["8000", "3001", "8001"], children: [
-      { id: "research_home", label: "Vue d'ensemble", sub: "World Monitor, Hub, Papers", hash: "research/research_home" },
+    { id: "research", label: "Research", ports: ["8000", "3001", "8001", "8850"], children: [
+      { id: "research_home", label: "Vue d'ensemble", sub: "World Monitor, Hub, Papers, ML Lab", hash: "research/research_home" },
       { id: "papers", label: "Papers Research", sub: "lecture active, PDF, notes", hash: "research/papers" },
+      { id: "ml_lab", label: "ML Lab", sub: "modèles, graphiques, De Prado", hash: "research/ml_lab" },
     ], apps: [
       { id: "monitor_app", label: "World Monitor", sub: "/monitor ↗", url: ORCH + "monitor" },
       { id: "hub", label: "Horacle Hub", sub: ":8000 ↗", url: "http://127.0.0.1:8000/", ports: ["8000"] },
       { id: "research_app", label: "Research Platform", sub: ":3001 ↗", url: "http://127.0.0.1:3001/", ports: ["3001"] },
+      { id: "ml_lab_app", label: "ML Lab", sub: ":8850 ↗", url: "http://127.0.0.1:8850/", ports: ["8850"] },
     ] },
     { id: "trading", label: "Trading", children: [
       { id: "desk", label: "Desk", sub: "positions, ticket, journal", hash: "trading/desk" },
@@ -100,7 +102,7 @@
     theses: "research_home", analyses: "research_home", recherche: "research_home", memoire: "research_home",
     hubdaily: "research_home", daily: "research_home", weekly: "research_home", fil: "research_home", bilan: "research_home",
     guide: "research_home", scoreboard: "research_home", modeles: "research_home", veille: "research_home", alertes: "research_home", news: "research_home",
-    papers: "papers", apprendre: "papers", polyglot: "learning",
+    papers: "papers", apprendre: "papers", ml_lab: "ml_lab", polyglot: "learning",
     live: "track", strategies: "edge",
     vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
     reglages: "reglages", systeme: "reglages", general: "reglages", variables: "reglages", surveillance: "reglages",
@@ -109,7 +111,7 @@
     ALIAS[i.id] = ALIAS[i.id] || i.id;
     (i.children || []).forEach(function (c) { ALIAS[c.id] = c.id; });
   });
-  var APP_PORT = { orchestrator: "8700", thanos: "8050", proplab: "8830", research: "3001", apply: "8002", hub: "8000", capitalis: "3002" };
+  var APP_PORT = { orchestrator: "8700", thanos: "8050", proplab: "8830", research: "3001", apply: "8002", hub: "8000", capitalis: "3002", ml_lab: "8850" };
   var port = me && APP_PORT[me] ? APP_PORT[me] : location.port;
   // Sans data-app (Dash charge assets/ tout seul, sans attribut) : l'application se déduit du port, pour que
   // les règles html[data-ho-app="…"] de horacle.css (mise en page, responsive) s'appliquent quand même.
