@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -9,7 +10,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import main, netguard, schemas
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+os.environ.setdefault("RP_DB_PATH", ":memory:")
+
+from backend import main, netguard, schemas  # noqa: E402
 
 
 def test_impersonated_get_checks_url_and_blocks_private_ip(monkeypatch):
