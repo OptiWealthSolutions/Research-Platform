@@ -716,7 +716,7 @@ def mcp_get_sources(detailed: bool = True, db: Session = Depends(get_db)):
 
 
 @router.get("/mcp/get_central_banks")
-def mcp_get_central_banks(days: int = Query(30, ge=1, le=365), per_zone: int = Query(6, ge=1, le=30),
+def mcp_get_central_banks(days: int = Query(30, ge=1, le=365), per_zone: int = Query(6, ge=1, le=200),
                           db: Session = Depends(get_db)):
     now = utcnow()
     cb = catalog.sources_in_category("central_bank")
