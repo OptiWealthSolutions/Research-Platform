@@ -303,10 +303,10 @@ def cmd_inproc(a):
     db = SessionLocal()
     end = datetime.fromisoformat(a.end) if a.end else None
     for h in (24, 168):
-        ts, _ = _timeit(lambda: artcatalog.build(db, hours=h, end=end), 3)
+        ts, _ = _timeit(lambda _h=h: artcatalog.build(db, hours=_h, end=end), 3)
         rec(f"catalog.build {h}h", ts)
     for q in ('inflation AND (ECB OR Fed)', '"rate cut" -crypto', 'yen OR JPY', 'tariff* NOT china'):
-        ts, _ = _timeit(lambda: mcp.query_papers(db, horizon_days=365, q=q, limit=200), 3)
+        ts, _ = _timeit(lambda _q=q: mcp.query_papers(db, horizon_days=365, q=_q, limit=200), 3)
         rec(f"search {q[:24]}", ts)
     ts, _ = _timeit(lambda: mcp.build_market_sentiment(db, days=7), 3)
     rec("market_sentiment 7d", ts)
