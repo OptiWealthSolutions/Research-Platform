@@ -456,7 +456,6 @@ def _fresh_sources(db, days: float = CONDITIONAL_GET_FRESH_DAYS) -> set:
     always gets the full feed, so a stale HTTP cache (database restored,
     rows deleted, insert failure) can no longer hide a live feed forever, as
     happened to the Fed, RBA, BLS and BEA feeds in November 2026."""
-    from sqlalchemy import func
     cut = utcnow() - timedelta(days=days)
     return {s for (s,) in db.query(Paper.source).filter(Paper.created_at >= cut).group_by(Paper.source).all()}
 

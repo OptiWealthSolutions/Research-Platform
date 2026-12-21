@@ -54,12 +54,23 @@ def safe_get(url: str, *, headers=None, timeout=30, stream=False, max_redirects=
     raise UnsafeURL(f"too many redirects from {url}")
 
 
-def impersonated_get(url: str, *, headers=None, timeout=25):
+def impersonated_get(url: str, *, headers=None, timeout=25, max_redirects=5):
     """Fallback for CDNs that 403 python-requests on its TLS fingerprint
-    (RBA, BLS…). Returns a requests-like response or None if curl_cffi is absent."""
+    (RBA, BLS…). Returns a requests-like response or None if curl_cffi is absent.
+    Enforces SSRF checks on the initial URL and every redirect hop."""
     try:
         from curl_cffi import requests as cr
     except Exception:
         return None
     h = {k: v for k, v in (headers or {}).items() if k.lower() != "user-agent"}
-    return cr.get(url, headers=h, impersonate="chrome", timeout=timeout)
+    cur = url
+    for _ in range(max_redirects + 1):
+        check_url(cur)
+        r = cr.get(cur, headers=h, impersonate="chrome", timeout=timeout, allow_redirects=False)
+        loc = r.headers.get("Location") if r.status_code in (301, 302, 303, 307, 308) else None
+        if loc:
+            r.close()
+            cur = urljoin(cur, loc)
+            continue
+        return r
+    raise UnsafeURL(f"too many redirects from {url}")

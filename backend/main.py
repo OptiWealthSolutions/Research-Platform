@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, Query, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -5,11 +6,14 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 from typing import Dict, List, Optional
 from datetime import datetime, timedelta
+from urllib.parse import urlparse
 import os
+import tempfile
 import time
 import threading
 import requests
 from fastapi.responses import StreamingResponse, Response
+from starlette.background import BackgroundTask
 
 from . import models, schemas, analysis, reports, fxcalls, pdfscrape, quant, macrofacts, articlebriefs
 from . import sources as catalog
@@ -28,7 +32,17 @@ from scripts import ingest as ingest_mod  # noqa: WPS433
 models.Base.metadata.create_all(bind=engine)
 run_migrations()
 
-app = FastAPI(title="Macroeconomic Research Aggregator API")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # One scheduler only. The launchd agent io.optiwealth.research.ingest
+    # (automate_platform.py) is the default; the in-process loop ran in
+    # parallel with it before 2026-11-13. Opt in with RP_INAPP_SCHEDULER=1.
+    if os.environ.get("RP_INAPP_SCHEDULER", "0") == "1":
+        threading.Thread(target=_scheduler_loop, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Macroeconomic Research Aggregator API", lifespan=_lifespan)
 
 # --- MCP surface for LLM integration (backend/mcp.py, one router) ---
 app.include_router(mcp_mod.router)
@@ -91,10 +105,6 @@ SYNC_RETRY_BACKOFF_SEC = 60          # attente entre deux tentatives
 def _sync_once():
     """Une passe d'ingestion dans le contexte applicatif."""
     try:
-        import sys
-        import os
-        sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-        from scripts import ingest as ingest_mod  # noqa: WPS433
         models.Base.metadata.create_all(bind=engine)
         run_migrations()
         db = SessionLocal()
@@ -128,15 +138,6 @@ def _scheduler_loop():
     while True:
         time.sleep(SYNC_INTERVAL_SEC)
         _sync_with_retry()
-
-
-@app.on_event("startup")
-def _start_scheduler():
-    # One scheduler only. The launchd agent io.optiwealth.research.ingest
-    # (automate_platform.py) is the default; the in-process loop ran in
-    # parallel with it before 2026-11-13. Opt in with RP_INAPP_SCHEDULER=1.
-    if os.environ.get("RP_INAPP_SCHEDULER", "0") == "1":
-        threading.Thread(target=_scheduler_loop, daemon=True).start()
 
 
 PDF_HEADERS = {
@@ -555,16 +556,28 @@ def quant_search(
 def quant_pdf(url: str = Query(...)):
     """Proxy an arXiv PDF so it can be embedded inline (arXiv blocks framing).
     Restricted to arxiv.org to avoid an open proxy."""
-    if not url.startswith(("https://arxiv.org/pdf/", "http://arxiv.org/pdf/")):
+    parsed = urlparse(url or "")
+    if (
+        parsed.scheme not in ("http", "https")
+        or (parsed.hostname or "").lower() not in ("arxiv.org", "export.arxiv.org")
+        or not parsed.path.startswith("/pdf/")
+    ):
         raise HTTPException(status_code=400, detail="Only arxiv.org PDFs allowed")
     try:
         upstream = netguard.safe_get(url, stream=True, headers=PDF_HEADERS, timeout=30)
+        final_host = (urlparse(upstream.url or url).hostname or "").lower()
+        if final_host not in ("arxiv.org", "export.arxiv.org"):
+            upstream.close()
+            raise HTTPException(status_code=400, detail="Redirect outside arxiv.org refused")
         upstream.raise_for_status()
         return StreamingResponse(
             upstream.iter_content(chunk_size=8192),
             media_type=upstream.headers.get("Content-Type", "application/pdf"),
             headers={"Content-Disposition": 'inline; filename="paper.pdf"'},
+            background=BackgroundTask(upstream.close),
         )
+    except netguard.UnsafeURL as e:
+        raise HTTPException(status_code=400, detail=f"URL refused: {e}")
     except requests.RequestException as e:
         raise HTTPException(status_code=502, detail=f"Failed to fetch PDF: {e}")
 
@@ -776,9 +789,22 @@ def build_digest(req: schemas.DigestRequest, db: Session = Depends(get_db)):
 def save_watchlist(req: schemas.DigestRequest):
     """Persist the watchlist ids server-side so the digest cron can email them."""
     import json
-    path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "watchlist.json")
-    with open(path, "w") as f:
-        json.dump({"ids": req.ids[:5000], "updated_at": utcnow().isoformat() + "Z"}, f)
+    base_dir = os.path.dirname(os.path.dirname(__file__))
+    path = os.path.join(base_dir, "watchlist.json")
+    payload = json.dumps({"ids": req.ids[:5000], "updated_at": utcnow().isoformat() + "Z"})
+    fd, tmp_path = tempfile.mkstemp(dir=base_dir, prefix=".watchlist.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     return {"saved": len(req.ids)}
 
 
@@ -977,6 +1003,7 @@ def paper_pdf(paper_id: str, db: Session = Depends(get_db)):
             upstream.iter_content(chunk_size=8192),
             media_type=upstream.headers.get("Content-Type", "application/pdf"),
             headers={"Content-Disposition": f'inline; filename="{paper.id[:8]}.pdf"'},
+            background=BackgroundTask(upstream.close),
         )
     except netguard.UnsafeURL as e:
         raise HTTPException(status_code=400, detail=f"URL refused: {e}")
@@ -997,6 +1024,7 @@ def download_paper(paper_id: str, db: Session = Depends(get_db)):
             upstream.iter_content(chunk_size=8192),
             media_type=ctype,
             headers={"Content-Disposition": f'inline; filename="{paper.id[:8]}.pdf"'},
+            background=BackgroundTask(upstream.close),
         )
     except netguard.UnsafeURL as e:
         raise HTTPException(status_code=400, detail=f"URL refused: {e}")

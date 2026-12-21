@@ -601,6 +601,23 @@ All drivers: direction right 0.72 [0.69 ; 0.75] against 0.51, opposite sign 4.8 
 (748 pairs). Limits: the keyword draw raises the prevalence of rare drivers; thresholds and C chosen out of fold
 (slightly optimistic); December 2026 is a hiking period, so `cb+` dominates the labels.
 
+## Additional live routes & aliases
+
+Additional live MCP routes present in `backend/mcp.py`:
+
+* `GET /mcp/status` — summary status endpoint
+* `GET /mcp/market_sentiment` — market risk tone summary
+* `GET /mcp/semantic_search` — semantic search across stored papers
+* `GET /mcp/quant_taxonomy` — quantitative research taxonomy tree
+
+Slash-style aliases also resolve to their underscore counterparts:
+`/mcp/papers/search` → `papers_search`, `/mcp/papers/by-asset` → `papers_by_asset`,
+`/mcp/platform/health` → `platform_health`, `/mcp/quant/search` → `quant_search`,
+`/mcp/ingest/trigger` → `ingest_trigger`.
+
+REST note: parameterised paper endpoints in `backend/main.py` use `{paper_id}`
+(e.g. `/api/papers/{paper_id}/label`, `/api/papers/{paper_id}/neighbours`).
+
 ## Legacy aliases
 
 Old paths still answer (hidden from the schema): `/mcp/fx/calls` and `/mcp/get_transactions`
