@@ -187,9 +187,11 @@ CATALOG = [
        category="central_bank", zone="CHF", feed="https://www.snb.ch/public/rss/en/buscycletrends",
        portal="https://www.snb.ch/en/news-publications/economy/business-cycle-signals", max_age=100),
     # --- CAD / Bank of Canada ---
-    _s("Bank of Canada", "Bank of Canada", "bankofcanada.ca", kind="rss",
+    _s("Bank of Canada", "Bank of Canada", "bankofcanada.ca", kind="retired",
        category="central_bank", zone="CAD", feed="https://www.bankofcanada.ca/feed/",
-       portal="https://www.bankofcanada.ca/press/"),
+       portal="https://www.bankofcanada.ca/press/",
+       note="Agenda des réunions à venir (2027), pas des publications : les flux Press, Speeches, "
+            "Publications et MPR couvrent la banque."),
     _s("Bank of Canada Press", "Bank of Canada", "bankofcanada.ca", kind="rss",
        category="central_bank", zone="CAD", feed="https://www.bankofcanada.ca/content_type/press-releases/feed/",
        portal="https://www.bankofcanada.ca/press/press-releases/", max_age=45),

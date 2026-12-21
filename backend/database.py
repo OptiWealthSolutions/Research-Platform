@@ -1,10 +1,14 @@
 import os
+import re
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 
 # Absolute path: the DB no longer depends on the working directory of whoever
 # imports this module (uvicorn, scheduler, scripts, tests).
+BOC_TZ = ZoneInfo("America/Toronto")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB_PATH = os.environ.get("RP_DB_PATH", os.path.join(ROOT, "research.db"))
 SQLALCHEMY_DATABASE_URL = f"sqlite:///{DB_PATH}"
@@ -93,6 +97,25 @@ def run_migrations():
                 "WHERE published_date > datetime('now', '+1 day')"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_papers_source_pub ON papers (source, published_date)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_papers_analyzed ON papers (analyzed_at)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_papers_source_url ON papers (source_url)"))
+        # Bank of Canada feeds write Ottawa time with a UTC label: rows stored before
+        # 2026-12-21 are moved once to true UTC (user_version is the marker).
+        if conn.execute(text("PRAGMA user_version")).scalar() < 1:
+            for pid, d in conn.execute(text(
+                    "SELECT id, published_date FROM papers WHERE published_precision='datetime' "
+                    "AND source_url LIKE '%//www.bankofcanada.ca/%'")).all():
+                utc = datetime.fromisoformat(d).replace(tzinfo=BOC_TZ).astimezone(timezone.utc)
+                conn.execute(text("UPDATE papers SET published_date=:d WHERE id=:i"),
+                             {"d": utc.strftime("%Y-%m-%d %H:%M:%S.%f"), "i": pid})
+            conn.execute(text("PRAGMA user_version = 1"))
+        # empty date field of a feed stored as 1899-12-30: the page name carries the true date
+        # (federalreserve.gov/.../barr20260318a.htm), else the row is only "first seen"
+        for pid, url, created in conn.execute(text(
+                "SELECT id, source_url, created_at FROM papers WHERE published_date < '1950-01-01'")).all():
+            m = re.search(r"(?<!\d)((?:19|20)\d{2})(\d{2})(\d{2})[a-z]?\.(?:html?|pdf)$", url or "")
+            conn.execute(text("UPDATE papers SET published_date=:d, published_precision=:p WHERE id=:i"),
+                         {"d": "-".join(m.groups()) + " 00:00:00.000000" if m else created,
+                          "p": "date" if m else "seen", "i": pid})
     # macro_facts (backend/macrofacts.py): create_all builds the table; later
     # columns are added here the same additive way.
     if "macro_facts" in inspect(engine).get_table_names():
