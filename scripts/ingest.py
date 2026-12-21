@@ -66,7 +66,7 @@ except Exception:
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from backend.database import SessionLocal, engine, run_migrations  # noqa: E402
+from backend.database import BOC_TZ, SessionLocal, engine, run_migrations  # noqa: E402
 from backend.models import Paper, Base  # noqa: E402
 from backend import analysis  # noqa: E402
 from backend import sources as catalog  # noqa: E402  (single provenance source of truth)
@@ -87,6 +87,32 @@ def _sig(title: str) -> frozenset:
 
 FUZZY_JACCARD = 0.82
 
+# Institutions reuse their titles: "Federal Reserve issues FOMC statement" eight
+# times a year, "Bank of Canada raises the policy rate by 25 basis points to ..."
+# at each hike. Same title, another page, more than RECURRING_GAP apart = another
+# publication. Papers and press keep the strict rule (a reprint is a duplicate).
+RECURRING_CATEGORIES = {"central_bank", "multilateral", "commercial_bank", "fund"}
+RECURRING_GAP = timedelta(days=3)
+
+
+def sig_date(source, published_date, precision):
+    """Date an indexed title may be told apart by; None = permanent match
+    (academic paper, unknown or doubtful date)."""
+    if precision not in ("date", "datetime") or catalog.category_of(source) == "academic":
+        return None
+    return published_date
+
+
+def _recurring_at(db, source, source_url, published_date, precision):
+    """Publication date when the item may legitimately reuse an older title:
+    institutional source, true date, page not stored yet. None otherwise."""
+    if (not source_url or published_date is None or precision not in ("date", "datetime")
+            or catalog.category_of(source) not in RECURRING_CATEGORIES):
+        return None
+    if db.query(Paper.id).filter(Paper.source_url == source_url).first():
+        return None
+    return to_utc_naive(published_date)
+
 
 class SigIndex:
     """Title signatures with an inverted index (word -> signatures holding it).
@@ -95,17 +121,22 @@ class SigIndex:
     implies |sig & s| >= 0.82 |sig|, so s misses at most 18 % of sig's words
     and holds at least one of any (that many + 1) of them. The candidates are
     the signatures holding one of sig's rarest words, then the exact test of
-    the scan. Used like the list it replaces (append, iteration, len)."""
+    the scan. Used like the list it replaces (append, iteration, len).
 
-    def __init__(self, sigs=()):
+    Each signature may carry the publication date of its article (None = a
+    permanent match), which lets `is_dup` accept a recurring publication."""
+
+    def __init__(self, sigs=(), dates=None):
         self.sigs: list = []
+        self.dates: list = []
         self.post: dict = {}
-        for s in sigs:
-            self.append(s)
+        for s, d in zip(sigs, dates) if dates is not None else ((s, None) for s in sigs):
+            self.append(s, d)
 
-    def append(self, sig: frozenset) -> None:
+    def append(self, sig: frozenset, date=None) -> None:
         i = len(self.sigs)
         self.sigs.append(sig)
+        self.dates.append(date)
         for w in sig:
             self.post.setdefault(w, []).append(i)
 
@@ -115,7 +146,9 @@ class SigIndex:
     def __len__(self):
         return len(self.sigs)
 
-    def is_dup(self, sig: frozenset) -> bool:
+    def is_dup(self, sig: frozenset, recurring_at=None) -> bool:
+        """`recurring_at`: date of a recurring publication; only an article
+        dated within RECURRING_GAP of it (or without a date) is then a duplicate."""
         if len(sig) < 4:
             return False
         k = int((1 - FUZZY_JACCARD) * len(sig)) + 2       # > words sig may lack, with a margin
@@ -127,13 +160,16 @@ class SigIndex:
             s = self.sigs[i]
             union = len(sig | s)
             if union and len(sig & s) / union >= FUZZY_JACCARD:
+                if (recurring_at is not None and self.dates[i] is not None
+                        and abs(self.dates[i] - recurring_at) > RECURRING_GAP):
+                    continue
                 return True
         return False
 
 
-def _is_fuzzy_dup(sig: frozenset, seen_sigs) -> bool:
+def _is_fuzzy_dup(sig: frozenset, seen_sigs, recurring_at=None) -> bool:
     if isinstance(seen_sigs, SigIndex):
-        return seen_sigs.is_dup(sig)
+        return seen_sigs.is_dup(sig, recurring_at)
     if len(sig) < 4:
         return False
     for s in seen_sigs:
@@ -336,12 +372,39 @@ def guess_tags(text: str, tag_dict: dict) -> list:
 _TIME_RE = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
 
 
+_URL_DATE_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})(\d{2})(\d{2})[a-z]?\.(?:html?|pdf)$")
+
+
+def url_date(url):
+    """Date in the page name (federalreserve.gov/.../barr20260318a.htm)."""
+    m = _URL_DATE_RE.search(url or "")
+    try:
+        d = datetime(*map(int, m.groups())) if m else None
+    except ValueError:
+        d = None
+    return (d, "date") if d and d <= utcnow() else (None, "seen")
+
+
+def mislabelled_tz(url):
+    """Zone of a feed that writes its local clock with a UTC label: the rate decision of
+    9:45 a.m. in Ottawa reads 09:45+00:00, five hours before it was public."""
+    return BOC_TZ if urlparse(url or "").netloc.endswith("bankofcanada.ca") else None
+
+
+def is_announced(source_name, entry) -> bool:
+    """Central bank feed entry dated in the future: a calendar line, not a publication."""
+    st = entry.get("published_parsed") or entry.get("updated_parsed")
+    return (bool(st) and catalog.category_of(source_name) == "central_bank"
+            and datetime(*st[:6]) > utcnow() + timedelta(days=2))
+
+
 def _parse_date(entry):
     """Publication instant of a feed entry as (naive UTC, precision).
 
     * raw string with a non-midnight time -> "datetime", converted to UTC;
     * date only (or 00:00 local) -> "date", the publisher's calendar date;
-    * nothing parsable / future (> now + 1 h) -> (None, "seen").
+    * nothing parsable / future (> now + 1 h) / before 1950 (empty date field
+      rendered as 1899-12-30) -> date carried by the URL, else (None, "seen").
     feedparser's *_parsed structs are UTC and are used when the raw string
     cannot be parsed. Until 2026-11-13 the time of day was overwritten with
     the Paris ingest clock."""
@@ -368,10 +431,11 @@ def _parse_date(entry):
                     break
                 except Exception:
                     pass
-    if d is None:
-        return None, "seen"
+    if d is None or d.year < 1950:
+        return url_date(entry.get("link"))
     if has_time:
-        pub, precision = to_utc_naive(d), "datetime"
+        tz = mislabelled_tz(entry.get("link"))
+        pub, precision = to_utc_naive(d.replace(tzinfo=tz) if tz else d), "datetime"
     else:
         pub, precision = datetime(d.year, d.month, d.day), "date"
     if pub > now + timedelta(hours=1):
@@ -387,15 +451,23 @@ def add_paper(db, seen, seen_sigs, *, title, source, abstract="", authors=None,
     # Atom titles may carry markup (Statistics Canada: <span class="refper">)
     title = html.unescape(re.sub(r"<[^>]+>", "", title or "")).strip() or "Untitled"
     clean_hash = title_hash(title, source)
-    if not clean_hash or clean_hash in seen:
-        return False
-    if db.query(Paper).filter(Paper.clean_title_hash == clean_hash).first():
-        return False
+    at = None
+    if clean_hash in seen or db.query(Paper.id).filter(Paper.clean_title_hash == clean_hash).first():
+        at = _recurring_at(db, source, source_url, published_date, precision)
+        if at is None:
+            return False
+        twins = db.query(Paper.published_date, Paper.published_precision).filter(
+            Paper.title == title, Paper.source == source).all()
+        if any(sig_date(source, d, p) is None or abs(d - at) <= RECURRING_GAP for d, p in twins):
+            return False
+        clean_hash = title_hash(f"{title}|{source_url}", source)   # the column is unique
     if doi and db.query(Paper).filter(Paper.doi == doi).first():
         return False
     sig = _sig(title)
     if _is_fuzzy_dup(sig, seen_sigs):
-        return False
+        at = at or _recurring_at(db, source, source_url, published_date, precision)
+        if at is None or _is_fuzzy_dup(sig, seen_sigs, at):
+            return False
 
     now = utcnow()
     if published_date is not None:
@@ -423,7 +495,10 @@ def add_paper(db, seen, seen_sigs, *, title, source, abstract="", authors=None,
     paper.area = analysis.derive_area(paper)
     db.add(paper)
     seen.add(clean_hash)
-    seen_sigs.append(sig)
+    if isinstance(seen_sigs, SigIndex):
+        seen_sigs.append(sig, sig_date(source, pub_dt, precision))
+    else:
+        seen_sigs.append(sig)
     return True
 
 
@@ -585,6 +660,8 @@ def _insert_parsed_feed(db, source_name, feed, seen, seen_sigs):
     added = 0
     newest = []
     for entry in feed.entries:
+        if is_announced(source_name, entry):
+            continue
         source_url = entry.get("link")
         pdf_url = None
         for link in entry.get("links", []):
@@ -918,7 +995,8 @@ def _run(do_analyze=True, days=30, only=None):
     db = SessionLocal()
     seen = set()
     # preload existing title signatures so fuzzy dedup spans the whole DB
-    seen_sigs = SigIndex(_sig(t) for (t,) in db.query(Paper.title).all())
+    known = db.query(Paper.title, Paper.source, Paper.published_date, Paper.published_precision).all()
+    seen_sigs = SigIndex((_sig(t) for t, *_ in known), [sig_date(*r) for _, *r in known])
     total = 0
     try:
         keep = (lambda n: n in only) if only else (lambda n: True)
