@@ -220,7 +220,7 @@ CATALOG = [
        portal="https://www.rba.gov.au/speeches/"),
     _s("RBA Bulletin", "Reserve Bank of Australia", "rba.gov.au", kind="rss",
        category="central_bank", zone="AUD", feed="https://www.rba.gov.au/rss/rss-cb-bulletin.xml",
-       portal="https://www.rba.gov.au/publications/bulletin/"),
+       portal="https://www.rba.gov.au/publications/bulletin/", max_age=100),   # trimestriel
     _s("RBA Research Discussion Papers", "Reserve Bank of Australia", "rba.gov.au", kind="rss",
        category="central_bank", zone="AUD", feed="https://www.rba.gov.au/rss/rss-cb-rdp.xml",
        portal="https://www.rba.gov.au/publications/rdp/", max_age=90),
@@ -241,7 +241,7 @@ CATALOG = [
        portal="https://www.riksbank.se/en-gb/press-and-published/notices-and-press-releases/"),
     _s("Riksbank Speeches", "Sveriges Riksbank", "riksbank.se", kind="rss",
        category="central_bank", zone="SEK", feed="https://www.riksbank.se/en-gb/rss/speeches/",
-       portal="https://www.riksbank.se/en-gb/press-and-published/speeches-and-presentations/"),
+       portal="https://www.riksbank.se/en-gb/press-and-published/speeches-and-presentations/", max_age=45),
     _s("Riksbank Minutes", "Sveriges Riksbank", "riksbank.se", kind="rss",
        category="central_bank", zone="SEK",
        feed="https://www.riksbank.se/en-gb/rss/minutes-of-the-executive-boards-monetary-policy-meetings/",

@@ -293,7 +293,13 @@ def query_papers(db: Session, *, horizon_days=None, start=None, end=None, catego
                  include_suspect=False):
     """Shared paper filter. Returns (rows, total_matched_or_None)."""
     lo, hi = _window(horizon_days, start, end)
-    qy = db.query(models.Paper).filter(models.Paper.published_date <= hi)
+    P = models.Paper
+    # connu à `hi` au sens de timeutil.available_at : un article dont seule la date est sûre l'est en fin de journée, ou
+    # dès son arrivée dans la base ; un article sans date, à sa première vue
+    qy = db.query(P).filter(P.published_date <= hi, or_(
+        P.published_precision.is_(None), P.published_precision.notin_(("date", "seen")),
+        P.created_at <= hi,
+        and_(P.published_precision == "date", P.published_date <= hi - timedelta(days=1) + timedelta(seconds=1))))
     if lo:
         qy = qy.filter(models.Paper.published_date >= lo)
     if not include_suspect:
