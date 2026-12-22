@@ -71,6 +71,7 @@ from backend.models import Paper, Base  # noqa: E402
 from backend import analysis  # noqa: E402
 from backend import sources as catalog  # noqa: E402  (single provenance source of truth)
 from backend import scrapers  # noqa: E402  (commercial-bank / fund article scrapers)
+from backend import decisions  # noqa: E402  (missed policy decisions, read from the official lists)
 from backend import netguard  # noqa: E402  (curl_cffi fallback for CDN-blocked feeds)
 from backend.timeutil import utcnow, to_utc_naive  # noqa: E402
 
@@ -630,6 +631,13 @@ def _fetch_rss_worker(item, cache, fresh=None):
 
 
 NEWS_MAX_AGE_DAYS = 30
+# pages de cotation que Google News sert comme des articles (« X Ltd (XX.TO) | Stock Price & Latest News »)
+QUOTE_PAGE = re.compile(r"\|\s*(?:Stock Price|Share Price|Price, Quote)\b|\bStock Price (?:&|and) Latest News\b|"
+                        r"\bStock (?:Price|Quote)[^|]{0,30}(?:Quote|History|Chart)s?\s*(?:&|and|\||-|$)", re.I)
+
+
+def is_quote_page(title: str) -> bool:
+    return bool(QUOTE_PAGE.search(title or ""))
 
 
 def too_old_for_news(source_name, pub) -> bool:
@@ -686,7 +694,7 @@ def _insert_parsed_feed(db, source_name, feed, seen, seen_sigs):
             title, summary_txt, authors = gnews_entry(entry, source_name)
 
         pub, precision = _parse_date(entry)
-        if too_old_for_news(source_name, pub):
+        if too_old_for_news(source_name, pub) or is_quote_page(title):
             continue
         if precision != "suspect":
             newest.append(pub)
@@ -959,6 +967,25 @@ def ingest_scopus(db, seen, seen_sigs):
 SCRAPE_SOURCES = catalog.scrape_sources()
 
 
+def catch_up_decisions(db, seen, seen_sigs) -> int:
+    """Décisions de politique monétaire absentes de la base, une fois par jour (backend/decisions.py)."""
+    cache = _load_http_cache()
+    if time.time() - float((cache.get("__decisions__") or {}).get("at") or 0) < 86400:
+        return 0
+    found, errors = decisions.collect(db, lambda u: netguard.impersonated_get(u, headers=dict(get_headers()), timeout=22))
+    added = sum(bool(add_paper(db, seen, seen_sigs, title=i["title"], source=i["source"], published_date=i["at"],
+                               precision=i["precision"], source_url=i["url"], pdf_url=i["pdf"])) for i in found)
+    db.commit()
+    for e in errors:
+        print(f"    [!] décisions : {e}")
+    if not errors:
+        cache = _load_http_cache()
+        cache["__decisions__"] = {"at": time.time()}
+        _save_http_cache(cache)
+    print(f"[=] décisions rattrapées : {added} sur {len(found)} manquante(s)")
+    return added
+
+
 _LOCK_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".ingest.lock")
 
 
@@ -990,6 +1017,7 @@ def is_running() -> bool:
 
 
 def _run(do_analyze=True, days=30, only=None):
+    print(f"[{utcnow().isoformat(sep=' ', timespec='seconds')}Z] SYNC START")
     Base.metadata.create_all(bind=engine)
     run_migrations()
     db = SessionLocal()
@@ -1012,6 +1040,8 @@ def _run(do_analyze=True, days=30, only=None):
         for cfg in catalog.article_scrape_sources():
             if keep(cfg["name"]):
                 total += scrape_articles(db, cfg, seen, seen_sigs)
+        if not only:
+            total += catch_up_decisions(db, seen, seen_sigs)
         print(f"\n[=] ingestion complete: {total} new papers\n")
         try:
             # read first (no LLM), score after: an article is scored on its text, not its title

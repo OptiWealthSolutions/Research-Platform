@@ -53,7 +53,7 @@ def build(db):
 
     scored = [p for p in papers if p.sentiment_score is not None]
     net = sum(p.sentiment_score for p in scored) / len(scored) if scored else 0.0
-    label = "BULLISH" if net > 0.03 else "BEARISH" if net < -0.03 else "NEUTRAL"
+    label = "POSITIVE" if net > 0.03 else "NEGATIVE" if net < -0.03 else "NEUTRAL"
 
     lines = [
         "MACRO RESEARCH TERMINAL - DAILY DIGEST",
@@ -80,10 +80,10 @@ def build(db):
 
     ranked = sorted(scored, key=lambda p: p.sentiment_score, reverse=True)
     if ranked:
-        lines.append("TOP BULLISH:")
+        lines.append("MOST POSITIVE TONE:")
         for p in ranked[:3]:
             lines.append(f"  {p.sentiment_score:+.2f}  [{p.source}] {p.title[:70]}")
-        lines.append("TOP BEARISH:")
+        lines.append("MOST NEGATIVE TONE:")
         for p in ranked[-3:][::-1]:
             lines.append(f"  {p.sentiment_score:+.2f}  [{p.source}] {p.title[:70]}")
     return "\n".join(lines)

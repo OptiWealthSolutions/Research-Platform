@@ -33,6 +33,7 @@ import contextlib
 import csv
 import hashlib
 import io
+import logging
 import os
 import re
 import time
@@ -41,12 +42,16 @@ from functools import lru_cache
 from typing import Optional
 
 import numpy as np
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import articlebriefs as ab
 from . import fulltext, fxcalls
 from . import newsengine as ne
 from . import sources as srcs
 from .timeutil import available_at as pit_available_at, iso_z, utcnow
+
+log = logging.getLogger(__name__)
 
 EMBED_CHARS = 500
 PROTO_VERSION = "c2"
@@ -294,11 +299,16 @@ def ensure_vectors(db, papers, *, embed=None, model: Optional[str] = None, budge
             break
         for pid, v in zip(ids, vecs):
             out[pid] = v
-            row = cached.get(pid) or PaperEmbedding(paper_id=pid)
-            row.model, row.dim, row.text_hash = model, int(v.shape[0]), _hash(texts[pid], model)
-            row.vec, row.created_at = v.astype(np.float32).tobytes(), utcnow()
-            db.merge(row)
-        db.commit()
+        rows = [{"paper_id": pid, "model": model, "dim": int(v.shape[0]), "text_hash": _hash(texts[pid], model),
+                 "vec": v.astype(np.float32).tobytes(), "created_at": utcnow()} for pid, v in zip(ids, vecs)]
+        ins = sqlite_insert(PaperEmbedding).values(rows)
+        try:
+            db.execute(ins.on_conflict_do_update(index_elements=["paper_id"], set_={
+                k: ins.excluded[k] for k in ("model", "dim", "text_hash", "vec", "created_at")}))
+            db.commit()
+        except SQLAlchemyError as e:           # base verrouillée : les vecteurs servent à ce passage, le suivant les écrira
+            db.rollback()
+            log.warning("vecteurs non enregistrés : %s", e)
     return out
 
 
