@@ -181,7 +181,9 @@ function isNew(p) {
 
 function parseLocalDate(d) {
     if (!d) return null;
-    const s = String(d).replace(/Z$/, '');
+    // Heures servies en UTC : retirer le Z les affichait comme des heures locales. Minuit pile = date seule, sans fuseau.
+    let s = String(d).replace(/Z$/, '');
+    if (/T(?!00:00(:00)?(\.0+)?$)\d/.test(s) && !/[+-]\d\d:?\d\d$/.test(s)) s += 'Z';
     const dt = new Date(s);
     return isNaN(dt.getTime()) ? null : dt;
 }

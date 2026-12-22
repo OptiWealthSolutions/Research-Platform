@@ -317,3 +317,31 @@ def test_ticker_legs():
     assert ac.ticker_legs("NAS100") == ([], "NDX")
     assert ac.ticker_legs("XAUUSD") == ([], "XAU/USD")
     assert ac.ticker_legs(None) == (None, None)
+
+
+def test_fx_calls_read_the_headline_and_the_quote_side():
+    from types import SimpleNamespace as NS
+    from backend.fxcalls import extract_calls
+    def calls(t, abstract=""):
+        return [(c["pair"], c["bias"]) for c in extract_calls(NS(title=t, abstract=abstract, currency_pairs=["USD/JPY"]))]
+    assert calls("Yen strengthens after BoJ hike") == [("USD/JPY", "bearish")]
+    assert calls("Euro falls against the US dollar") == [("EUR/USD", "bearish")]
+    assert calls("EUR/USD: downside risks into year-end") == [("EUR/USD", "bearish")]
+    assert calls("Global equity outlook 2027", "The dollar rallies and the yen is weaker") == []
+
+
+def test_down_verbs_of_december():
+    from backend.newsengine import written_direction as w
+    for t in ("Euro surrenders gains", "Pound struggles near lows", "Kiwi languishes below 0.58", "Dollar corrects lower"):
+        c = {"E": "EUR", "P": "GBP", "K": "NZD", "D": "USD"}[t[0]]
+        assert w(t, c) == -1, t
+    assert w("Dollar corrects higher", "USD") != -1
+
+
+def test_projection_is_not_a_print():
+    from datetime import datetime
+    from backend.macrofacts import _published
+    d = datetime(2026, 12, 10)
+    assert not _published("2027", d) and not _published("2027-Q1", d)
+    assert not _published("2026", d, "GDP is projected at 1.2% in 2026")
+    assert _published("2026-11", d, "CPI rose 2.1%, above forecasts") and _published("", d)

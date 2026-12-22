@@ -207,7 +207,7 @@ _SUBJECT = {"USD": r"(?:u\.?s\.? )?dollar(?: index)?(?! general| tree)|greenback
             "NZD": r"new zealand dollar|kiwi(?: dollar)?|nzd", "CNY": r"(?:chinese )?yuan|renminbi|cny"}
 _UP = (r"gains?|rises?|rose|climbs?|jumps?|surges?|rall(?:y|ies)|rebounds?|strengthens?|advances?|extends? (?:gains|rally|recovery)|"
        r"bounces?|recovers?|reclaims?|gathers strength|edges? (?:higher|up)|ticks? (?:higher|up)|firms?|hits? (?:a )?(?:[\w-]+[ -])?(?:month|year|week)?s?[ -]?highs?|soars?")
-_DOWN = (r"gives? (?:back|up)|pares? gains|falls?|fell|drops?|slides?|slips?|sinks?|tumbles?|weakens?|declines?|retreats?|eases?|loses?|extends? (?:losses|decline|slide)|"
+_DOWN = (r"corrects?(?! (?:higher|up|its|the|a)\b)|surrenders?|struggles?|languishes|gives? (?:back|up)|pares? gains|falls?|fell|drops?|slides?|slips?|sinks?|tumbles?|weakens?|declines?|retreats?|eases?|loses?|extends? (?:losses|decline|slide)|"
          r"dives?|plummets?|collapses?|edges? (?:lower|down)|ticks? (?:lower|down)|plunges?|softens?|underperforms?|"
          r"hits? (?:a )?(?:fresh )?(?:[\w-]+[ -])?(?:month|year|week)?s?[ -]?lows?")
 _UNDONE = re.compile(r"\b(?:holds?|pares?|trims?|stalls?|halts?|erases?|snaps?|reverses?|surrenders?|pauses?|consoli\w+|after|as)\b", re.I)

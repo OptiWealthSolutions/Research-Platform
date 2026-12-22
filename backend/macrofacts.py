@@ -1292,6 +1292,23 @@ def relink_events(db, days: int = 10, ev_idx: dict | None = None) -> int:
 # ---------------------------------------------------------------------------
 # read side: /api/macro/facts and /api/macro/board
 # ---------------------------------------------------------------------------
+_PROJECTED = re.compile(r"\b(?:projected|projects?|forecasts?|forecasted|predicts?|predicted|is expected|are expected|expects?|"
+                        r"is seen|will (?:average|reach|be|hit|rise|fall|grow|slow))\b", re.I)
+
+
+def _published(period, published: datetime, quote: str = "") -> bool:
+    """False for a projection stored as a print: its period ends after the month of the article, or it covers a period
+    still running and the quote speaks in the future. Read side, so facts already in the base are filtered too."""
+    end = period_end(period or "")
+    if not end or not published:
+        return True
+    day = published.date()
+    month_end = period_end(f"{day:%Y-%m}")
+    if end > month_end:
+        return False
+    return not (end >= day.isoformat() and _PROJECTED.search(quote or ""))
+
+
 def fact_dict(r) -> dict:
     return {
         "id": r.id, "paper_id": r.paper_id, "ref": "RP-" + r.paper_id.replace("-", "")[:8],
@@ -1325,6 +1342,8 @@ def query_facts(db, *, zone=None, indicator=None, kind=None, geo=None, days: int
     out = []
     for r, su, pu, title in rows:
         d = fact_dict(r)
+        if d["kind"] == "actual" and not _published(d["period"], r.published_date, d["quote"]):
+            continue
         d["url"] = su or pu
         d["title"] = title
         out.append(d)

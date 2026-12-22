@@ -59,79 +59,44 @@ def _norm_pair(a, b):
     return f"{a}/{b}"
 
 
-def _bias(text, sentiment_label):
-    """bullish | bearish | neutral, from explicit cues, `sentiment_label` as fallback."""
-    nb = len(_BULL.findall(text))
-    ns = len(_BEAR.findall(text))
-    if nb or ns:
-        if nb > ns:
-            return "bullish"
-        if ns > nb:
-            return "bearish"
-    if sentiment_label in ("positive", "bullish"):
-        return "bullish"
-    if sentiment_label in ("negative", "bearish"):
-        return "bearish"
-    return "neutral"
+def _title_bias(title):
+    """Cue words of the headline; both sides or none = neutral. They describe the base of a pair written A/B."""
+    up, down = bool(_BULL.search(title)), bool(_BEAR.search(title))
+    return "neutral" if up == down else "bullish" if up else "bearish"
 
 
 def extract_calls(paper, *, max_pairs=2):
-    """Return a list of call dicts for one paper, or [] if it names no currency.
+    """Return a list of call dicts for one paper, or [] when its HEADLINE names no pair and no currency that moves.
 
     Each call: {pair, bias}. Caller adds institution/date/source/etc.
+
+    Only the headline counts (2026-12-23): country tags and words of the abstract gave most calls to notes that were
+    not about that currency, and one tone was given to every pair, so "dollar higher" read bullish EUR/USD and the side
+    of USD/JPY was inverted. Direction = the one written for each currency (`newsengine.written_direction`); a pair
+    written A/B without a verb falls back on the cue words of the headline, which bear on A.
     """
+    from . import newsengine as ne
     title = paper.title or ""
-    text = f"{title} {paper.abstract or ''}"
-    # the tone of the news engine is risk appetite, not the direction of a currency: no fallback on it
-    engine = getattr(paper, "analysis_engine", None) or ""
-    bias = _bias(text, None if engine.startswith("horacle_news") else paper.sentiment_label)
+    label = {1: "bullish", -1: "bearish", 0: "neutral"}
+    known = [c for c in ne.CCY_NAME if c in _CCY_SET]
 
-    pairs = []
-    seen = set()
-    flipped = set()
+    pair = ne.title_pair(title)
+    if pair and pair[0] in _CCY_SET and pair[1] in _CCY_SET:
+        base, quote = pair
+        side = (ne.written_direction(title, base) if base in known else 0) or \
+            (-ne.written_direction(title, quote) if quote in known else 0)
+        explicit = bool(ne._PAIR.search(ne.slashed(ne.clean(title))))
+        return [{"pair": f"{base}/{quote}", "bias": label[side] if side or not explicit else _title_bias(title)}]
 
-    def add(p):
-        if p and p not in seen:
-            seen.add(p)
-            pairs.append(p)
-
-    # 1) currency pairs the analysis layer already derived (most reliable)
-    for p in (paper.currency_pairs or []):
-        add(p)
-
-    # 2) explicit pairs written in the text (EUR/USD, EURUSD, EUR-USD)
-    for a, b in _PAIR_RE.findall(text):
-        if a in _CCY_SET and b in _CCY_SET:
-            add(_norm_pair(a, b))
-
-    # 3) single currencies / currency words -> a representative pair
-    if len(pairs) < max_pairs:
-        singles = []
-        for c in _SINGLE_RE.findall(text):
-            if c not in singles:
-                singles.append(c)
-        for w in _WORD_RE.findall(text):
-            c = _WORDS[w.lower()]
-            if c not in singles:
-                singles.append(c)
-        for w in _COUNTRY_RE.findall(text):
-            c = _COUNTRY[w.lower()]
-            if c not in singles:
-                singles.append(c)
-        if _DXY_RE.search(text) and "USD" not in singles:
-            singles.insert(0, "USD")
-        for c in singles:
-            if len(pairs) >= max_pairs:
-                break
-            if c == "USD":
-                add("DXY")
-            elif c in _USD_BASE:
-                # market convention USD/JPY, USD/CHF…: a note bullish on the yen is bearish USD/JPY
-                if f"USD/{c}" not in seen:
-                    flipped.add(f"USD/{c}")
-                add(f"USD/{c}")
-            else:
-                add(f"{c}/USD")
-
-    inv = {"bullish": "bearish", "bearish": "bullish", "neutral": "neutral"}
-    return [{"pair": p, "bias": inv[bias] if p in flipped else bias} for p in pairs[:max_pairs]]
+    out = []
+    for c in known:                                   # one currency that the headline says rises or falls
+        side = ne.written_direction(title, c)
+        if not side:
+            continue
+        if c == "USD":
+            out.append({"pair": "DXY", "bias": label[side]})
+        elif c in _USD_BASE:                          # yen up = USD/JPY down
+            out.append({"pair": f"USD/{c}", "bias": label[-side]})
+        else:
+            out.append({"pair": f"{c}/USD", "bias": label[side]})
+    return out[:max_pairs]
