@@ -152,7 +152,7 @@ PDF_HEADERS = {
 @app.get("/api/papers", response_model=List[schemas.PaperResponse])
 def get_papers(
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, le=200),
+    limit: int = Query(50, ge=1, le=200),
     horizon_days: Optional[int] = Query(None),
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,

@@ -790,8 +790,8 @@ def mcp_fx_calls(days: int = Query(120, ge=1, le=730), pair: Optional[str] = Non
         if len(calls) >= limit:
             break
     return {"window_days": days, "pair": pair, "count": len(calls),
-            "bias_basis": ("inferred: bullish/bearish cue words in title + abstract, EmbeddingProp label "
-                           "as fallback; not the desk's stated recommendation - read the note"),
+            "bias_basis": ("inferred from the headline only: written direction of the currency, else cue words on the base of a "
+                           "pair written A/B; bias is that of the pair as quoted; not the desk's stated recommendation - read the note"),
             "calls": calls}
 
 
