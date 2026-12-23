@@ -1017,7 +1017,6 @@ def is_running() -> bool:
 
 
 def _run(do_analyze=True, days=30, only=None):
-    print(f"[{utcnow().isoformat(sep=' ', timespec='seconds')}Z] SYNC START")
     Base.metadata.create_all(bind=engine)
     run_migrations()
     db = SessionLocal()
