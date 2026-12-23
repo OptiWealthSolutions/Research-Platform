@@ -216,6 +216,16 @@ function esc(s) {
     return t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
+// Liens venus des flux : http et https seulement (javascript:, data:… deviennent '').
+// L'apostrophe et l'antislash sont encodés : l'adresse reste enfermée dans url('…').
+function safeUrl(u) {
+    try {
+        const url = new URL(String(u ?? '').trim());
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+        return url.href.replace(/'/g, '%27').replace(/\\/g, '%5C');
+    } catch { return ''; }
+}
+
 function srcMeta(name) {
     if (!state.catalog || !state.catalog.sources) return null;
     return state.catalog.sources.find(s => s.name === name) || null;
@@ -345,7 +355,7 @@ function articleCard(p) {
     const lbl = p.sentiment_label;
     const dotCls = lbl === 'positive' ? 'pos' : lbl === 'negative' ? 'neg' : 'neu';
 
-    const cover = p.image_url || '';
+    const cover = safeUrl(p.image_url);
     const coverHtml = cover
         ? `<div class="table-cover" style="background-image:url('${esc(cover)}')"></div>`
         : `<div class="table-cover table-cover-empty ${dotCls}" data-symbol="${dotCls === 'pos' ? '+' : dotCls === 'neg' ? '-' : 'o'}"></div>`;
@@ -678,7 +688,7 @@ function renderZones(strip, b) {
 function zoneDetail(z, b) {
     const c = z.coverage || {}, rk = z.risk || {};
     const list = (xs) => (xs && xs.length ? xs.map(t => `<li><span class="${toneCls(t.label)}">${signed(t.score)}</span>
-        <div><a href="${esc(/^https?:/i.test(t.url || '') ? t.url : '#')}" target="_blank" rel="noopener">${esc(t.title)}</a>
+        <div><a href="${esc(safeUrl(t.url) || '#')}" target="_blank" rel="noopener">${esc(t.title)}</a>
         <em>${esc(t.source)} · ${esc(fmtDateTime(t.published))} · importance ${Math.round(t.importance)} · ${esc(BASIS_FR[t.basis] || t.basis)}${t.media > 1 ? ` · ${t.media} médias` : ''}</em></div></li>`).join('')
         : '<li class="none">Aucune actualité lue dans ce sens.</li>');
     const h = z.history || [], max = Math.max(0.1, ...h.map(d => Math.abs(d.net)));
@@ -752,7 +762,7 @@ const ciM = (v) => (Array.isArray(v) ? `${v[0].toFixed(2)} <em>[${v[1].toFixed(2
 
 function driverDetail(r, b) {
     const m = (b.measures || {})[r.driver] || {};
-    const story = (s) => `<li class="wide"><div><a href="${esc(/^https?:/i.test((s.items[0] || {}).url || '') ? s.items[0].url : '#')}" target="_blank" rel="noopener">${esc(s.title)}</a>
+    const story = (s) => `<li class="wide"><div><a href="${esc(safeUrl((s.items[0] || {}).url) || '#')}" target="_blank" rel="noopener">${esc(s.title)}</a>
         <em>${s.media} média${s.media > 1 ? 's' : ''} · ${s.articles} article${s.articles > 1 ? 's' : ''} · ${esc(s.zones.join(' '))} · ${esc(fmtDateTime(s.first))} à ${esc(fmtDateTime(s.last))}
         ${s.last_12h ? ` · ${s.last_12h} sur 12 h` : ''}${s.novelty != null ? ` · nouveauté ${s.novelty.toFixed(2)}` : ''}
         ${s.direction && s.direction.net != null ? ` · <span class="${ZONE_CLS[s.direction.label] || ''}">${signed(s.direction.net)}</span>` : ''}</em>
@@ -1010,7 +1020,7 @@ function bindReading(p) {
         if (state.selectedId !== p.id) return;
         const xs = d.articles || [];
         near.innerHTML = xs.length ? xs.map(x => `<li><span title="proximité de sens">${Math.round(x.event * 100)} %</span><div>
-            <a href="${esc(/^https?:/i.test(x.url || '') ? x.url : '#')}" target="_blank" rel="noopener">${esc(x.title)}</a>
+            <a href="${esc(safeUrl(x.url) || '#')}" target="_blank" rel="noopener">${esc(x.title)}</a>
             <em>${esc(x.source)} · ${esc(fmtDateTime(x.published))} · ${x.before ? 'avant' : 'après'}${x.importance != null ? ` · importance ${Math.round(x.importance)}` : ''}</em></div></li>`).join('')
             : '<li class="none">Aucun article proche sur 14 jours.</li>';
     }).catch(e => { near.innerHTML = `<li class="none err">Recherche impossible : ${esc(e.message)}</li>`; });
@@ -1097,7 +1107,7 @@ function renderPreview(id) {
         </div>
         <div class="actions-row">
             <button id="pv-btn-save" class="f-btn ${isSaved ? 'primary' : ''}">${isSaved ? L.saved : L.save}</button>
-            ${p.source_url ? `<a href="${esc(p.source_url)}" target="_blank" rel="noopener" class="f-btn primary">${L.openArticle}</a>` : ''}
+            ${safeUrl(p.source_url) ? `<a href="${esc(safeUrl(p.source_url))}" target="_blank" rel="noopener" class="f-btn primary">${L.openArticle}</a>` : ''}
             <a href="${API}/papers/${encodeURIComponent(p.id)}/report?lang=${lang}" target="_blank" rel="noopener" class="f-btn">${L.openReport}</a>
             ${p.pdf_url ? `<a href="${API}/papers/${encodeURIComponent(p.id)}/download" target="_blank" rel="noopener" class="f-btn">${L.openPdf}</a>` : ''}
             <button id="pv-btn-analyze" class="f-btn">${L.analyze}</button>
@@ -1381,8 +1391,8 @@ function openReader(p) {
     const openLink = $('reader-open');
     if (!modal) return;
     title.textContent = esc(p.title || 'Lecture directe');
-    const url = p.source_url || p.pdf_url || '';
-    openLink.href = url;
+    const url = safeUrl(p.source_url) || safeUrl(p.pdf_url);
+    openLink.href = url || '#';
     if (!url) {
         modal.classList.remove('hidden');
         iframe.classList.add('hidden');

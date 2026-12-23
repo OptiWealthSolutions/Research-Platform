@@ -12,7 +12,7 @@ import tempfile
 import time
 import threading
 import requests
-from fastapi.responses import StreamingResponse, Response
+from fastapi.responses import RedirectResponse, StreamingResponse, Response
 from starlette.background import BackgroundTask
 
 from . import models, schemas, analysis, reports, fxcalls, pdfscrape, quant, macrofacts, articlebriefs
@@ -86,8 +86,28 @@ class _JsonGZip:
 app.add_middleware(_JsonGZip)
 
 
+# The socket listens on 127.0.0.1 only, but a web page whose domain is re-pointed to
+# 127.0.0.1 (DNS rebinding) still reaches it and reads the answers as same-origin:
+# only local Host names are served.
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"} | {
+    h.strip().lower() for h in os.environ.get("RP_EXTRA_HOSTS", "").split(",") if h.strip()}
+
+
+def _host_name(header: str) -> str:
+    """Host header without its port ("[::1]:8001" -> "[::1]")."""
+    h = header.strip().lower()
+    if h.startswith("["):
+        name, sep, port = h.partition("]")
+        return name + sep if not port or (port[0] == ":" and port[1:].isdigit()) else h
+    name, sep, port = h.partition(":")
+    return name if not sep or port.isdigit() else h
+
+
 @app.middleware("http")
 async def _origin_guard(request, call_next):
+    host = request.headers.get("host", "")
+    if _host_name(host) not in ALLOWED_HOSTS:
+        return JSONResponse({"detail": "host refused"}, status_code=400)
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         if origin and origin not in ALLOWED_ORIGINS:
@@ -552,6 +572,21 @@ def quant_search(
             "papers": papers}
 
 
+def _pdf_response(upstream, url: str, filename: str):
+    """Relay a third-party PDF. Anything else (an HTML page) is not served under this
+    origin, where its scripts could read the API: the browser is sent to its own address."""
+    ctype = upstream.headers.get("Content-Type", "").split(";")[0].strip().lower()
+    if ctype not in ("", "application/pdf", "application/x-pdf", "application/octet-stream", "binary/octet-stream"):
+        upstream.close()
+        return RedirectResponse(upstream.url or url, status_code=302)
+    return StreamingResponse(
+        upstream.iter_content(chunk_size=8192),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"', "X-Content-Type-Options": "nosniff"},
+        background=BackgroundTask(upstream.close),
+    )
+
+
 @app.get("/api/quant/pdf")
 def quant_pdf(url: str = Query(...)):
     """Proxy an arXiv PDF so it can be embedded inline (arXiv blocks framing).
@@ -570,12 +605,7 @@ def quant_pdf(url: str = Query(...)):
             upstream.close()
             raise HTTPException(status_code=400, detail="Redirect outside arxiv.org refused")
         upstream.raise_for_status()
-        return StreamingResponse(
-            upstream.iter_content(chunk_size=8192),
-            media_type=upstream.headers.get("Content-Type", "application/pdf"),
-            headers={"Content-Disposition": 'inline; filename="paper.pdf"'},
-            background=BackgroundTask(upstream.close),
-        )
+        return _pdf_response(upstream, url, "paper.pdf")
     except netguard.UnsafeURL as e:
         raise HTTPException(status_code=400, detail=f"URL refused: {e}")
     except requests.RequestException as e:
@@ -999,12 +1029,7 @@ def paper_pdf(paper_id: str, db: Session = Depends(get_db)):
     try:
         upstream = netguard.safe_get(url, stream=True, headers=PDF_HEADERS, timeout=30)
         upstream.raise_for_status()
-        return StreamingResponse(
-            upstream.iter_content(chunk_size=8192),
-            media_type=upstream.headers.get("Content-Type", "application/pdf"),
-            headers={"Content-Disposition": f'inline; filename="{paper.id[:8]}.pdf"'},
-            background=BackgroundTask(upstream.close),
-        )
+        return _pdf_response(upstream, url, f"{paper.id[:8]}.pdf")
     except netguard.UnsafeURL as e:
         raise HTTPException(status_code=400, detail=f"URL refused: {e}")
     except requests.RequestException as e:
@@ -1019,13 +1044,7 @@ def download_paper(paper_id: str, db: Session = Depends(get_db)):
     try:
         upstream = netguard.safe_get(paper.pdf_url, stream=True, headers=PDF_HEADERS, timeout=30)
         upstream.raise_for_status()
-        ctype = upstream.headers.get("Content-Type", "application/pdf")
-        return StreamingResponse(
-            upstream.iter_content(chunk_size=8192),
-            media_type=ctype,
-            headers={"Content-Disposition": f'inline; filename="{paper.id[:8]}.pdf"'},
-            background=BackgroundTask(upstream.close),
-        )
+        return _pdf_response(upstream, paper.pdf_url, f"{paper.id[:8]}.pdf")
     except netguard.UnsafeURL as e:
         raise HTTPException(status_code=400, detail=f"URL refused: {e}")
     except requests.RequestException as e:
