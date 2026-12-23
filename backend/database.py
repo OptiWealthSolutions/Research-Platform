@@ -18,6 +18,16 @@ engine = create_engine(
 )
 
 
+def restrict_permissions(db_path: str = DB_PATH) -> None:
+    """Base et clés lisibles par le seul propriétaire (600). SQLite crée le -wal et le -shm
+    avec les droits de la base."""
+    for f in (db_path, f"{db_path}-wal", f"{db_path}-shm", os.path.join(ROOT, ".env")):
+        try:
+            os.chmod(f, 0o600)
+        except OSError:
+            pass
+
+
 @event.listens_for(engine, "connect")
 def _sqlite_pragmas(dbapi_conn, _):
     # WAL: readers (API, MCP) never block on the ingest writer; busy_timeout
@@ -27,6 +37,7 @@ def _sqlite_pragmas(dbapi_conn, _):
     cur.execute("PRAGMA busy_timeout=30000")
     cur.execute("PRAGMA synchronous=NORMAL")
     cur.close()
+    restrict_permissions()
 
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
