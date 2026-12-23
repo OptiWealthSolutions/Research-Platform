@@ -357,6 +357,8 @@ def db():
 def test_event_link_and_board(db):
     from backend.models import Paper
     now = utcnow()
+    if now.hour < 3:              # l'article « deux heures plus tôt » doit rester le même jour UTC
+        now -= timedelta(hours=3)
     day = now.date().isoformat()
     p1 = Paper(id="a1", title="Spain November preliminary CPI +4.1% vs +4.6% y/y expected", abstract="Prior +4.9%",
                source="ForexLive", published_date=now, clean_title_hash="a1")
