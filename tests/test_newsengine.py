@@ -345,3 +345,39 @@ def test_projection_is_not_a_print():
     assert not _published("2027", d) and not _published("2027-Q1", d)
     assert not _published("2026", d, "GDP is projected at 1.2% in 2026")
     assert _published("2026-11", d, "CPI rose 2.1%, above forecasts") and _published("", d)
+
+
+def test_ollama_embed_limits_context_and_keep_alive(monkeypatch):
+    import httpx
+    from backend import newsengine
+
+    captured = {}
+
+    class DummyResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"embeddings": [[3.0, 4.0]]}
+
+    class DummyClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, path, json=None):
+            captured["path"] = path
+            captured["json"] = json
+            return DummyResp()
+
+    monkeypatch.setattr(httpx, "Client", DummyClient)
+    out = newsengine.ollama_embed(["Fed holds rates"])
+    assert out.shape == (1, 2)
+    assert captured["path"] == "/api/embed"
+    assert captured["json"]["keep_alive"] == "60s"
+    assert captured["json"]["options"] == {"num_ctx": 2048}
