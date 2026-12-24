@@ -1,189 +1,355 @@
-# Macro Research Terminal
+<div align="center">
 
-Aggregates macro/financial research from central banks, institutions and
-sell-side / retail sources (BIS, ECB, Fed, Bank of England, IMF, NBER, RePEc/NEP,
-Elsevier/SSRN), deduplicates and auto-tags it, reads the free articles, then scores
-each one with the **news engine** (Qwen3 embeddings: importance, theme, risk tone,
-direction per currency; `MCP_DOCUMENTATION.md` §26) — built for a retail trader's workflow.
+# Research Platform
 
-## Stack
-- **Backend**: FastAPI + SQLAlchemy + SQLite
-- **Analysis**: news engine (`backend/newsengine.py`, `qwen3-embedding:0.6b` through Ollama), RAKE-style keyword
-  extraction, extractive summarization, `fpdf2` PDF "compte rendu", `pypdf`
-  full-text extraction
-- **Frontend**: static HTML + vanilla JS + Tailwind (CDN) — terminal theme
-- **Interpreter**: `/opt/anaconda3/bin/python3` (has all ML deps installed)
+**Local-First Macroeconomic & Quantitative Research Terminal**
 
-## Run
-```bash
-./start.sh          # clean-starts backend (:8001) + frontend (:3001) + auto-ingest scheduler
-./kill.sh           # stops all three
-SCHED=0 ./start.sh  # start without the scheduler
+*Aggregating central bank publications, sell-side desks, asset managers, multilateral institutions, academic papers, and macro news — scored locally with point-in-time governance and exposed over REST + MCP.*
+
+[![Python](https://img.shields.io/badge/Python-3.10%2B-0F172A?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/API-FastAPI-1D4ED8?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![SQLite](https://img.shields.io/badge/Storage-SQLite%20%2B%20WAL-334155?style=flat-square&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![Ollama](https://img.shields.io/badge/Local%20ML-Qwen3%20Embeddings-0F766E?style=flat-square)](https://ollama.com/)
+[![Sources](https://img.shields.io/badge/Catalog-229%20Sources-1E293B?style=flat-square)](#data-catalog--provenance)
+[![MCP](https://img.shields.io/badge/Agent%20Layer-32%20MCP%20Tools-0F172A?style=flat-square)](#api--mcp-surface)
+
+[Interface Tour](#interface-tour) · [Architecture](#architecture) · [Core Capabilities](#core-capabilities) · [Data Catalog](#data-catalog--provenance) · [Quickstart](#quickstart) · [API & MCP](#api--mcp-surface) · [Security](#security--point-in-time-governance)
+
+</div>
+
+---
+
+<p align="center">
+  <img src="docs/assets/rp_feed_grid.png" alt="Research Platform — Feed Grid with currency sentiment strip, news drivers heatmap, and multi-facet filter bar" width="100%" />
+  <br />
+  <em>Main terminal view: 48-hour currency sentiment strip with 95% confidence intervals, news drivers monitor (volume heat in σ vs. 21-day baseline and directional reading), multi-facet command filters, and the research feed grid.</em>
+</p>
+
+---
+
+## Overview
+
+Macro traders and quantitative researchers face a severe signal-to-noise problem: central bank speeches, bank research notes, working papers, statistical releases, and financial news arrive continuously across dozens of incompatible formats and portals.
+
+**Research Platform** consolidates this flow into a single local terminal built around four engineering principles:
+
+- **One catalog as source of truth** — `backend/sources.py` defines **229 institutional and macro sources** across central banks, commercial banks, asset managers, multilateral bodies, academia, and macro press. Ingestion, filters, currency zones, and provenance all derive from it.
+- **Local-first scoring with zero vendor lock-in** — The news engine (`horacle_news_1`) runs on local `qwen3-embedding:0.6b` vectors via Ollama to score theme, risk tone, importance, and currency direction, with calibrated confidence intervals rather than opaque black-box labels.
+- **Strict point-in-time (`available_at`) discipline** — Every record tracks UTC timestamps, precision (`datetime`, `date`, `seen`, `suspect`), and earliest provable availability so downstream research and agent queries never leak future information.
+- **Dual human + agent interface** — The browser UI handles fast visual scanning, PDF reading, and active labeling feedback; the FastAPI backend exposes **32 MCP capabilities** so LLM research workflows can search, cite (`[RP-xxxxxxxx]`), verify facts, and inspect briefs programmatically.
+
+> **Current live corpus snapshot (local instance):** `40,534` documents indexed and scored across `183` active sources (`229` total catalog entries, including reference-only portals and retired feeds).
+
+---
+
+## Interface Tour
+
+### 1. Feed Grid — Currency Sentiment & News Drivers
+
+The primary **Feed** tab opens on two live quantitative summary strips above the dense research grid:
+
+- **Currency strip (`Sens des devises dans les news, 48 h`)** — Net directional reading per G10/CNY bloc (`NZD`, `JPY`, `USD`, `CAD`, `CNY`, `CHF`, `GBP`, `EUR`, `AUD`) with signed score, 95% confidence interval, article count, full-text read rate, and explicit contradiction count (`en erreur, hors calcul`).
+- **News drivers strip (`Moteurs de l'actualité, 48 h`)** — Tracks dominant macro regimes (Tariffs, Middle East, Energy, Inflation, Activity, Financial Stability, Domestic Politics, FX Intervention, Central Banks, Fiscal/Debt). Each tile reports volume heat (`σ` vs. its trailing 21-day share of flow) and directional polarity (e.g., *plus chaude*, *plus faible*, *restrictive*).
+- **Filter bar** — Full Boolean search (`AND` / `OR` / `NOT` / `"exact phrase"`), author, DOI, domain/source, date range, horizon (`7D` to `ALL`), source type, thematic tag, currency region, FX pair, and risk tone, plus `SAVED`, `GRID`/`LISTE`, `SORT`, `CSV`, `SYNC`, `NOTER` (score), and `AUTO 30M`.
+
+<p align="center">
+  <img src="docs/assets/rp_feed_central_banks.png" alt="Research Platform — Feed filtered to Central Banks (ECB Press, Bank of Japan, RBA)" width="100%" />
+  <br />
+  <em>Filtering by <code>CENTRAL BANKS</code> isolates monetary authority output (ECB Press, Bank of Japan minutes &amp; Governor speeches, RBA discussion papers) with full-text availability badges (<code>Texte lu</code>) and mapped currency pairs.</em>
+</p>
+
+### 2. Master-Detail Preview — Engine Breakdown & Semantic Neighbours
+
+Switching to **`LISTE`** opens a split master-detail workspace designed for fast triage without modal fatigue:
+
+- **KPI header** — Importance score (`0–100`), trader interest (`0–5`), detected zones/currencies, FX pair mapping, and active scoring model identifier.
+- **Direct actions** — Save to watchlist (`Sauvegarder`), open upstream source (`Ouvrir l'article source`), generate an on-the-fly **`fpdf2` PDF summary** (`Compte-rendu PDF`), or re-read full text (`Relire`).
+- **Engine reading (`LECTURE DU MOTEUR`)** — Displays detected theme probabilities, currency-level directional scores, risk tone, and inline correction buttons (`▼` / `=` / `▲`) weighted 5× at the next model retraining cycle.
+- **Semantic neighbours (`ARTICLES PROCHES`)** — Vector-similarity matches across the corpus (highlighting whether each match appeared *before* or *after* the current paper) to trace narrative propagation and avoid reacting to recycled news.
+
+<p align="center">
+  <img src="docs/assets/rp_feed_preview.png" alt="Research Platform — Master-detail preview of an ECB Press interview with Qwen3 engine breakdown and semantic neighbours" width="100%" />
+  <br />
+  <em>Split preview on an ECB Press interview: importance percentile, EUR/risk readings, inline active-learning correction controls, and chronologically tagged semantic neighbours across central banks and macro wires.</em>
+</p>
+
+### 3. Quant / Algo Research Center
+
+The **`Quant / algo`** tab provides a dedicated academic feed powered by live **arXiv `q-fin`** queries (`q-fin.TR`, `q-fin.PM`, `q-fin.MF`, `cs.LG`, etc.). Papers are auto-tagged by asset class, strategy family, and quantitative method (Equities, Futures, Crypto, Volatility, Market-Making, Deep Learning, High-Frequency), with proxied inline PDF rendering limited strictly to `arxiv.org`.
+
+<p align="center">
+  <img src="docs/assets/rp_quant_algo.png" alt="Research Platform — Quant / algo tab browsing arXiv q-fin papers" width="100%" />
+  <br />
+  <em>Dedicated quantitative literature hub for sourcing systematic research and backtesting ideas directly from arXiv, isolated from the macro news strips.</em>
+</p>
+
+### 4. Source Comparator (`Comparateur`)
+
+The **`Comparateur`** tab aggregates coverage volume, analyzed share, net risk tone, and positive/neutral/negative counts across institutions for any lookback window and set of monetary zones (e.g., `30 days`, `US,EU`). This makes institutional divergence immediately visible — for example, comparing BLS/BEA/Eurostat releases against ING THINK, ECB Press, or financial wires.
+
+<p align="center">
+  <img src="docs/assets/rp_comparateur.png" alt="Research Platform — Source Comparator across US and EU institutions over 30 days" width="100%" />
+  <br />
+  <em>Cross-institution comparison over 30 days for US &amp; EU zones: each card shows document count, analyzed coverage, net score, and signed polarity distribution.</em>
+</p>
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Sources["Upstream Sources (229 Catalog Entries)"]
+        RSS["170 Live RSS Feeds<br/>CBs · Wires · Releases"]
+        SCR["7 Public Scrapers<br/>Static &amp; Playwright"]
+        ARX["arXiv q-fin API<br/>Live Quant Search"]
+        FF["ForexFactory JSON<br/>Weekly Calendar"]
+    end
+
+    subgraph Ingest["Ingestion &amp; Provenance Pipeline"]
+        DEDUP["Cross-Source Dedup<br/>Hash · DOI · Jaccard ≥ 0.82"]
+        FT["Full-Text Fetcher<br/>PDF → HTML → Abstract<br/>(SSRF-Guarded)"]
+        PIT["UTC &amp; PIT Stamp<br/>available_at · precision"]
+    end
+
+    subgraph ML["Local ML &amp; Extraction Layer (Ollama)"]
+        EMB["horacle_news_1<br/>qwen3-embedding:0.6b<br/>Theme · Tone · FX Dir."]
+        DRV["Drivers Classifier<br/>Heat (σ) &amp; Polarity<br/>21d Rolling Baseline"]
+        FACTS["Macro Facts &amp; Briefs<br/>Regex + Optional LFM-3<br/>Exact-Quote Verified"]
+    end
+
+    subgraph Store["Local Storage"]
+        DB[("SQLite (WAL, mode 600)<br/>research.db")]
+    end
+
+    subgraph Serve["Serving Layer (127.0.0.1)"]
+        API["FastAPI Backend (:8001)<br/>36 REST + 32 MCP Routes"]
+        UI["Static Web Terminal (:3001)<br/>HTML / Vanilla JS"]
+        PDF["On-Demand PDF Reports<br/>&amp; Watchlist Digest"]
+    end
+
+    RSS --> DEDUP
+    SCR --> DEDUP
+    DEDUP --> FT --> PIT --> DB
+    DB --> EMB --> DRV --> DB
+    DB --> FACTS --> DB
+    DB --> API
+    ARX --> API
+    FF --> API
+    API --> UI
+    API --> PDF
 ```
-- Frontend: http://localhost:3001
-- API docs: http://localhost:8001/docs
 
-Env overrides: `PYBIN`, `API_PORT`, `WEB_PORT`, `INGEST_INTERVAL` (scheduler seconds, default 1800 = 30 min),
-`RP_DB_PATH` (absolute DB path), `RP_EXTRA_ORIGINS` (extra CORS origins), `ELSEVIER_API_KEY` (Scopus, optional).
-Everything binds to 127.0.0.1.
+---
 
-### As macOS services (recommended, used by Models-Macro)
+## Core Capabilities
+
+| Capability | Module | Description |
+|---|---|---|
+| **Unified Source Catalog** | `backend/sources.py` | Single registry of 229 sources (category, monetary zone, feed URL, portal URL, `rss` / `article_scrape` / `portal` / `retired`). |
+| **Safe Scraping & Full-Text** | `backend/scrapers.py`, `backend/fulltext.py` | Static (`requests`) and client-rendered public pages (Playwright). Never bypasses login walls or paywalls; falls back cleanly to abstract. |
+| **Cross-Source Deduplication** | `scripts/ingest.py` | Exact title hash, DOI match, and fuzzy token Jaccard (`≥ 0.82`) so multi-feed stories land once. |
+| **News Engine (`horacle_news_1`)** | `backend/newsengine.py` | Local `qwen3-embedding:0.6b` vector scoring for importance, theme, risk tone, and per-currency direction, with 95% confidence intervals and contradiction detection (`error` label). |
+| **Macro Drivers Monitor** | `backend/drivers.py` | Tracks 10 macro themes with volume heat (`σ` vs. 21-day history) and signed regime polarity. |
+| **Macro Facts Extraction** | `backend/macrofacts.py` | Extracts prints, forecasts, consensus, previous values, and rate decisions. **Golden rule:** any fact whose exact verbatim quote does not contain `value` as written is rejected. |
+| **Article Briefs** | `backend/articlebriefs.py` | Structured per-article sheets (facts, signed opinions, events, directional asset mentions) with local LLM gating (`LFM-3`) and strict exact-excerpt verification. |
+| **FX Calls Extraction** | `backend/fxcalls.py` | Extracts published directional FX biases from bank/fund notes. Never fabricates entry, TP, or SL levels. |
+| **Semantic Neighbours** | `backend/embedding_engine.py` | Vector similarity search returning chronologically tagged matches (`avant` / `après`) across the corpus. |
+| **Boolean Search Engine** | `backend/search.py` | Supports `AND`, `OR`, `NOT`, parentheses, `"exact phrases"`, and `-term` exclusions across metadata and stored full text. |
+| **PDF Reports & Digest** | `backend/reports.py`, `scripts/digest.py` | Generates `fpdf2` summary PDFs on demand and prints/emails daily watchlist sentiment digests. |
+
+---
+
+## Data Catalog & Provenance
+
+All entries live in `backend/sources.py` (`CATALOG`). Exact breakdown of the current registry:
+
+| By Category | Count | By Ingestion Mode | Count | Top Monetary Zones | Count |
+|---|---:|---|---:|---|---:|
+| Macro & Financial News | 86 | `rss` (live automated) | 170 | `GLB` | 76 |
+| Central Banks | 57 | `portal` (linked, login/JS-gated) | 45 | `USD` | 45 |
+| Commercial Banks | 34 | `article_scrape` (public insights) | 7 | `EUR` | 29 |
+| Multilateral Institutions | 26 | `retired` (kept for provenance) | 7 | `CAD` | 15 |
+| Funds & Asset Managers | 16 | | | `GBP` / `AUD` | 12 each |
+| Academic & Think Tanks | 10 | | | `CHF` / `JPY` / `NZD` / `NOK` / `SEK` / `INR` | 10 / 9 / 7 / 7 / 6 / 1 |
+| **Total** | **229** | **Total** | **229** | **Total** | **229** |
+
+- **Central banks & statistical offices**: Fed (FEDS, IFDP, NY Liberty St, speeches, press), ECB, Bundesbank, Banque de France, Banco de España, Bank of England, Bank of Japan, SNB, Bank of Canada, Riksbank, RBA, RBI, BLS (CPI, PPI, JOLTS, Employment Situation, ECI), BEA, Eurostat, INSEE.
+- **Multilateral & academic**: BIS (Hub, Working Papers, FSI, Speeches), IMF, NBER, RePEc/NEP, PIIE, Bruegel, SSRN.
+- **Sell-side & buy-side**: ING Think, Wells Fargo, Goldman Sachs, J.P. Morgan, HSBC, Danske Bank, Amundi Research, Man Institute, Robeco, plus 45 reference-only institutional portals never scraped behind authentication.
+- **To add a source**: append one row to `CATALOG` in `backend/sources.py`. Ingestion, filters, and the comparator pick it up automatically.
+
+---
+
+## Quickstart
+
+### Prerequisites
+
+- **Python 3.10+** (with dependencies in `requirements.txt`)
+- **Ollama** (optional for browsing/ingestion, required for `qwen3-embedding:0.6b` scoring and optional `LFM-3` article briefs)
+- **Playwright Chromium** (optional, only for client-rendered public scrapers): `playwright install chromium`
+
+### 1. Install & Start Locally
+
 ```bash
-scripts/launchd/install.sh            # api :8001, web :3001, ingest every 30 min, restart on crash
-scripts/launchd/install.sh --remove   # uninstall
+git clone https://github.com/OptiWealthSolutions/Research-Platform.git
+cd Research-Platform
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+./start.sh              # Starts backend (:8001), frontend (:3001), and 30-min ingest scheduler
+# SCHED=0 ./start.sh    # Start API + UI only (no background scheduler)
+# ./kill.sh             # Cleanly stop all three processes
 ```
-Logs: `logs/{api,web,ingest}.log`. Do not run `./start.sh` at the same time (port clash).
 
-### Models-Macro integration
-Models-Macro reaches the API through its stdio MCP server `research-platform`
-(`Models-Macro/src/research_mcp/`, tools `rp_*`), cites papers as `[RP-xxxxxxxx]` in theses and
-daily / weekly reports, and checks point-in-time availability (`available_at`). Routes and
-conventions: `MCP_DOCUMENTATION.md`.
+- **Web Terminal**: `http://localhost:3001`
+- **Interactive OpenAPI Docs**: `http://localhost:8001/docs`
+- **MCP Capability Discovery**: `http://localhost:8001/.well-known/mcp-capabilities`
 
-## Daily watchlist digest (optional email)
-The Save (☆) button mirrors your watchlist to `watchlist.json`. Email a daily
-net-sentiment digest of it:
+### 2. Run as macOS Background Services (`launchd`)
+
 ```bash
-export SMTP_HOST=smtp.gmail.com SMTP_PORT=587 \
-       SMTP_USER=you@gmail.com SMTP_PASS=app_password DIGEST_TO=you@gmail.com
-# cron: 08:00 daily
-0 8 * * * /opt/anaconda3/bin/python3 /path/scripts/digest.py >> digest_log.txt 2>&1
+scripts/launchd/install.sh            # api :8001, web :3001, ingest every 30 min (auto-restart)
+scripts/launchd/install.sh --remove   # uninstall services
 ```
-Without SMTP it just prints the digest. The app's DIGEST tab shows it live.
 
-## Sources (the arsenal) — `backend/sources.py`
-The whole provenance map lives in **one catalog** (`backend/sources.py` →
-`CATALOG`). Every entry records where a paper really comes from: its upstream
-`feed`/`portal`, its `kind` (`rss` auto-ingested · `scrape` best-effort ·
-`portal` JS/login-gated, linked but not pulled), its `category` and its
-**monetary zone**. The ingester reads the `rss`/`scrape` rows; the API serves
-the catalog so the UI can show exactly where each doc originates (the **DESKS**
-tab) — the same transparency model as a desk terminal's bank-research feed.
+Logs are written to `logs/{api,web,ingest}.log`. Do not run `./start.sh` simultaneously with `launchd` (port clash on `:8001` / `:3001`).
 
-- **Central banks** (by zone): **USD** Fed (FEDS/IFDP/press/speeches/NY Liberty
-  St/Atlanta) · **EUR** ECB (research/blog/press), Bundesbank, Banque de France ·
-  **GBP** Bank of England (pubs + news) · **JPY** Bank of Japan · **CHF** SNB
-  (press + speeches) · **CAD** Bank of Canada · **SEK** Riksbank (press +
-  speeches) · **INR** RBI.
-- **Multilateral**: BIS (hub/WP), IMF.
-- **Commercial banks**: **ING** + **Wells Fargo** (live RSS); **Goldman Sachs**,
-  **J.P. Morgan**, **HSBC** (static scrape); **Danske Bank** (headless scrape).
-  Portals (login-walled / no public feed, linked for navigation): SEB, MUFG,
-  Westpac, Nordea, Natixis, Scotiabank, KBC, UniCredit, CIBC, SocGen, StanChart,
-  Deutsche Bank, Barclays, BNP Paribas, Morgan Stanley, Citi, RBC, TD, Crédit
-  Agricole, Nomura, Commerzbank, BBVA, Intesa, Lloyds, NatWest, ANZ, NAB, Macquarie.
-- **Funds & asset managers**: **Robeco**, **Man Group**, **Amundi** (static
-  scrape); **Schroders** (headless scrape). Portals: BlackRock, PIMCO, Invesco,
-  Vanguard, Fidelity, T. Rowe Price, Janus Henderson, Franklin Templeton,
-  AllianceBernstein, State Street, Capital Group, AQR.
-- **Academic**: NBER, RePEc/NEP (mac/fin/mon/ban), Elsevier/SSRN.
+### 3. CLI Maintenance Scripts
 
-Article scrapers (`backend/scrapers.py`) parse insight listings — each catalog
-config says how to find article links and where the date lives (parent container ·
-glued into the link text · URL path). Static pages use `requests`; client-rendered
-public pages set `render: true` and go through **headless Chromium (Playwright)**.
-Login-walled desks (SEB/MUFG/Danske *research* portals…) are never bypassed — they
-stay `portal`. Scraped articles land in the same `papers` table (dedup +
-sentiment), tagged `commercial_bank` / `fund`. `pip install playwright &&
-playwright install chromium` for the headless scrapers.
-
-Add a source by appending one `_s(...)` row to `CATALOG` — ingest, filters and
-both new tabs pick it up automatically.
-
-## Ingest + analyze
 ```bash
-# Pull all feeds + Elsevier/SSRN, then FinBERT-analyze papers <= 7 days old
-/opt/anaconda3/bin/python3 scripts/ingest.py
-
-# Analyze only (no fetch)
-/opt/anaconda3/bin/python3 scripts/analyze.py --days 7      # recent
-/opt/anaconda3/bin/python3 scripts/analyze.py --all         # whole DB
-
-# Hourly auto-sync loop
-/opt/anaconda3/bin/python3 automate_platform.py
+python3 scripts/ingest.py                        # Pull all RSS/scrape feeds + dedup
+python3 scripts/analyze.py --days 7              # Score recent documents
+python3 scripts/macro_facts.py --days 7          # Extract verified macro facts (add --no-llm for regex-only)
+python3 scripts/article_briefs.py --days 7       # Generate quote-checked structured briefs
+python3 scripts/digest.py                        # Print daily watchlist digest (or email via SMTP env vars)
 ```
-SSRN/Elsevier key: set `ELSEVIER_API_KEY` env var (falls back to the bundled key).
 
-## API
-| Endpoint | Purpose |
+### Environment Variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PYBIN` | system Python | Interpreter path used by `start.sh` / `launchd` |
+| `API_PORT` / `WEB_PORT` | `8001` / `3001` | Localhost-bound ports |
+| `INGEST_INTERVAL` | `1800` | Scheduler cadence in seconds (30 min) |
+| `RP_DB_PATH` | `./research.db` | Custom absolute SQLite database path |
+| `RP_EXTRA_ORIGINS` | *(empty)* | Extra allowed CORS origins |
+| `ELSEVIER_API_KEY` | *(optional)* | Elsevier/Scopus API key for SSRN ingestion |
+| `AB_LLM_MODEL` | `LFM-3` | Local Ollama model for structured article briefs |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `DIGEST_TO` | *(optional)* | Email delivery for `scripts/digest.py` |
+
+---
+
+## API & MCP Surface
+
+Everything binds strictly to **`127.0.0.1`**.
+
+### Core REST Endpoints
+
+| Method & Path | Description |
 |---|---|
-| `GET /api/papers` | filters: `search`, `horizon_days`, `thematic_tags`, `country_tags`, `source`, `category`, `zone`, `sentiment`, `pair` |
-| `GET /api/sources` | provenance map: every desk/institution, its kind/category/zone/portal + doc count |
-| `GET /api/central-banks?days=N` | recent central-bank output grouped by monetary zone (press · speeches · pubs) + net bias |
-| `GET /api/by-institution?category=commercial_bank\|fund&days=N` | recent articles grouped by institution, sorted by date + net bias (Banks / Funds tabs) |
-| `GET /api/transactions?days=N&category=&pair=` | published FX calls (institution · pair · directional bias · thesis) extracted from bank/fund research — no fabricated entry/TP/SL |
-| `GET /api/quant/meta` | quant research presets: arXiv categories, asset classes, strategies (chips) |
-| `GET /api/quant/search?q=&assets=&strategies=&cats=&sort=` | live arXiv q-fin search for algo-strategy papers, auto-tagged by asset/strategy/method |
-| `GET /api/quant/pdf?url=<arxiv>` | proxy an arXiv PDF for inline embedding (arxiv.org only) |
-| `GET /api/papers/{id}` | single paper |
-| `GET /api/papers/{id}/report` | generate PDF compte rendu (auto-analyzes if needed) |
-| `GET /api/papers/{id}/download` | proxy the source PDF |
-| `GET /api/papers/{id}/pdfinfo` | resolve (scrape + cache) whether a full-article PDF exists |
-| `GET /api/papers/{id}/pdf` | proxy the bank's full-article PDF (ING, Danske… expose one) |
-| `POST /api/papers/{id}/analyze` | run FinBERT on one paper |
-| `POST /api/analyze?days=N` | background-analyze recent papers |
-| `GET /api/stats` | totals + sentiment distribution |
+| `GET /api/papers` | Paginated search (`search`, `author`, `doi`, `horizon_days`, `category`, `source`, `zone`, `pair`, `thematic_tags`, `sentiment`) |
+| `GET /api/papers/{id}` | Single document metadata, full text availability, and scores |
+| `GET /api/papers/{id}/neighbours` | Chronologically tagged semantic neighbours |
+| `GET /api/papers/{id}/report` | Generated `fpdf2` PDF summary |
+| `GET /api/papers/{id}/pdf` / `download` | Safe proxy for upstream article PDF |
+| `POST /api/papers/{id}/label` | Active-learning correction for the news engine |
+| `GET /api/news/zones` | 48h currency sentiment strip with 95% confidence intervals |
+| `GET /api/news/drivers` | Macro driver heat (`σ`) and directional readings |
+| `GET /api/compare` | Cross-institution coverage and tone comparison |
+| `GET /api/sources` | Full 229-source provenance catalog and live counts |
+| `GET /api/macro/facts` / `board` | Quote-verified macro prints, forecasts, and rate decisions |
+| `GET /api/briefs` | Structured article sheets with verified verbatim excerpts |
+| `GET /api/quant/meta` / `search` / `pdf` | Live arXiv `q-fin` search, tagging, and proxied PDF reader |
+| `GET /api/events` | Upcoming ForexFactory weekly calendar (cached) |
+| `GET /api/stats` / `health` | Corpus totals, sentiment distribution, and service health |
 
-## Frontend — trader cockpit (Bloomberg-style)
-- **Header**: live UTC clock + FX session badges (SYD/TOK/LDN/NYC open/closed).
-- **Command toolbar**: search + horizon/source/theme/region/sentiment filters,
-  `FINBERT` (analyze recent) and `SYNC` (refresh) buttons, live doc/score stats.
-- **Macro Sentiment Board**: net FinBERT bias per currency bloc
-  (USD/EUR/GBP/JPY/CNY/GLB) with signed score, ▲/▼ arrow, doc count and a
-  pos/neu/neg bar. Click a bloc to filter the feed.
-- **Dense research table**: DATE · SRC · REG · SENT · SCORE · THEMES · RESEARCH,
-  sortable by any column. Click a row to expand inline: compte rendu, abstract,
-  FinBERT distribution, key terms, tags, and REPORT PDF / SOURCE PDF / ARTICLE
-  actions.
-- **Keyboard**: `/` search · `j`/`k` or ↑/↓ move cursor · `Enter`/`o` expand ·
-  `r` sync · `Esc` blur.
+### MCP Layer (32 Capabilities)
 
-Five tabs keep it clean:
-- **FEED** — master-detail: compact article **list on the left**, **preview on
-  the right**. Clicking a row shows that article's compte rendu + abstract +
-  FinBERT analysis + actions; when no text preview is available it falls back to
-  the auto-generated **FinBERT report PDF** embedded inline. Filters incl. **type**
-  (central bank / commercial bank / fund / multilateral / academic) and **currency
-  pair**, saved-only, sort, CSV export, AUTO refresh.
-- **QUANT/ALGO** — a *separate research center* (its own toolbar; macro filters +
-  board hidden). Live-searches academic DBs (**arXiv q-fin**) for algo-strategy
-  papers by **asset × strategy** (chips) + free text. List-left / preview-right:
-  abstract, auto-tagged asset/strategy/method, and the **full paper PDF embedded
-  inline** (proxied). Built to find backtest ideas, not signals — the second feed
-  with a different job from FEED.
-- **TRANSACTIONS** — published **FX calls** pulled from bank/fund research:
-  institution · date · pair · directional bias · thesis, sorted by date. Bias is
-  read from the note (cues + FinBERT). Broker entry/TP/SL levels are a licensed
-  trade-rec product — not shown, never fabricated.
-- **CENTRAL BANKS** — recent central-bank output laid out **by monetary zone**
-  (USD/EUR/GBP/JPY/CHF/CAD/SEK/INR/GLB): each zone card shows the authority, net
-  FinBERT bias and the latest press releases · speeches · publications. Click a
-  zone header to drill into the feed.
-- **BANKS** — commercial banks as **columns, one per institution**, articles
-  sorted by date. Live-RSS/scraped desks (ING, Wells Fargo, Goldman, J.P. Morgan,
-  HSBC…) show their articles + net bias; the rest appear as portal cards linking
-  straight to the desk. Every tracked bank is visible.
-- **FUNDS** — same column layout for asset managers (Robeco, Man Group, Amundi
-  scraped; BlackRock, PIMCO, Vanguard… as portals).
-- **DESKS** — the **source map**: every desk/institution we aggregate, grouped by
-  category, with its zone, domain, LIVE-RSS/SCRAPED/PORTAL kind, doc count and a
-  direct link to its portal. Answers "where does each paper come from".
-- **CALENDAR** — upcoming central-bank meetings + key releases (FOMC, ECB, BoE,
-  BoJ, CPI, NFP) with countdowns and "N related" links into the feed.
-- **DIGEST** — net FinBERT bias across your saved watchlist, by bloc + top movers.
+Full schemas and conventions are documented in [`MCP_DOCUMENTATION.md`](MCP_DOCUMENTATION.md). Every capability is served at `<METHOD> /mcp/<name>` and discoverable via `GET /.well-known/mcp-capabilities`:
 
-`"NEW" badges` use a localStorage last-visit stamp vs each paper's `created_at`.
+- **Retrieval & Citations**: `papers_search`, `search_by_keywords`, `papers_by_asset`, `papers_resolve`, `cite`, `paper_fulltext`, `get_paper_by_id`, `semantic_search`, `window_digest`, `link_thesis`
+- **Macro Intelligence**: `news_zones`, `news_drivers`, `news_pulse`, `news_engine`, `macro_facts`, `macro_board`, `article_briefs`, `article_brief`, `articles_catalog`, `fx_calls`, `get_board`, `market_sentiment`, `get_events`
+- **Institutions & Ops**: `get_sources`, `get_central_banks`, `get_by_institution`, `quant_search`, `quant_taxonomy`, `get_digest`, `get_stats`, `platform_health`, `ingest_trigger`
 
-## Sourcing internals
-- **One catalog** (`backend/sources.py`) is the single source of truth: ingest
-  feeds, the `category`/`zone` filters, the Central Banks zones and the Desks map
-  all derive from it.
-- **Scrapers** for no-RSS institutions: static (`requests`) for Bundesbank and
-  the bank/fund insight pages that render server-side; **headless Chromium
-  (Playwright)** for client-rendered public pages (`render: true`). Never used to
-  cross a login wall.
-- **Cross-source de-dup**: exact title hash + DOI + fuzzy (Jaccard ≥ 0.82 on
-  significant words) so the same paper from NEP/SSRN/publisher lands once.
-- **Full-text sentiment**: direct PDF → PDF linked from the landing page →
-  abstract, in that order.
-- **Bad-date guard**: future-dated feed rows are hidden everywhere.
+---
+
+## Security & Point-in-Time Governance
+
+- **Loopback-only binding & Host guard** — API and frontend bind strictly to `127.0.0.1` and enforce local `Host` headers. State-changing browser requests (`POST`/`PATCH`/`DELETE`) reject unknown `Origin` headers with `403`.
+- **SSRF protection** (`backend/netguard.py`) — Outbound fetches allow `http://` and `https://` only, block private/loopback/link-local IP ranges, and re-validate every redirect hop.
+- **Safe link & PDF handling** — Feed links are restricted to `http(s)` schemes; third-party PDFs are never rendered as HTML; arXiv PDF proxying is pinned exclusively to `arxiv.org`.
+- **Database hygiene** — `research.db` is created with restrictive permissions (`0600`) and excluded from version control.
+- **No fabricated market levels** — `fx_calls` infers directional bias only from text cues and scoring; entry, stop-loss, and take-profit levels are never invented.
+- **Zero login-wall bypass** — Paywalled or authentication-gated research portals stay `portal` links for manual access.
+
+---
+
+## Repository Structure
+
+```text
+Research-Platform/
+├── backend/
+│   ├── main.py              # FastAPI app, REST endpoints, CORS & Host security
+│   ├── mcp.py               # 32 MCP agent capabilities (/mcp/*)
+│   ├── sources.py           # Unified 229-source provenance catalog
+│   ├── newsengine.py        # horacle_news_1 (Qwen3 embeddings, confidence intervals)
+│   ├── drivers.py           # Macro driver volume heat & polarity monitor
+│   ├── macrofacts.py        # Quote-verified numeric fact extractor
+│   ├── articlebriefs.py     # Structured per-article sheets + LLM verification
+│   ├── embedding_engine.py  # Vector similarity & semantic neighbours
+│   ├── scrapers.py          # Static & Playwright public insight scrapers
+│   ├── fulltext.py          # PDF/HTML/abstract cascade extractor
+│   ├── netguard.py          # SSRF guard & redirect validation
+│   ├── quant.py             # Live arXiv q-fin search & PDF proxy
+│   ├── fxcalls.py           # Published FX directional bias extractor
+│   ├── reports.py           # On-demand fpdf2 PDF generator
+│   └── search.py            # Boolean query parser (AND/OR/NOT/phrases)
+├── frontend/
+│   ├── index.html           # 3-tab terminal shell (Feed · Quant / algo · Comparateur)
+│   ├── app.js               # State, filters, strips, preview & active learning UI
+│   ├── style.css            # Terminal layout and component styles
+│   └── horacle.{css,js}     # Shared UI chrome and navigation shell
+├── scripts/
+│   ├── ingest.py            # Feed ingestion + cross-source deduplication
+│   ├── analyze.py           # Batch scoring pipeline
+│   ├── macro_facts.py       # Macro facts catch-up CLI
+│   ├── article_briefs.py    # Article briefs catch-up CLI
+│   ├── digest.py            # Watchlist sentiment digest (stdout / SMTP)
+│   ├── train_news.py        # Retraining horacle_news_1 with active feedback
+│   ├── train_drivers.py     # Retraining macro drivers classifier
+│   └── launchd/install.sh   # macOS launchd service manager
+├── docs/
+│   ├── assets/              # README UI screenshots
+│   ├── FOURNISSEURS_DONNEES.md
+│   └── RECHERCHE_INTERPRETATION_NEWS.md
+├── tests/                   # Security, SSRF, dedup, macro facts, drivers & cache tests
+├── MCP_DOCUMENTATION.md     # Complete MCP route schemas and conventions
+├── start.sh / kill.sh       # Local process launchers
+└── requirements.txt
+```
+
+---
+
+## Testing
+
+```bash
+pytest -v
+```
+
+Test coverage in `tests/` verifies local host/origin security (`test_securite.py`), SSRF/PDF guards (`test_netguard_and_pdf.py`), news engine scoring (`test_newsengine.py`), macro driver logic (`test_drivers.py`), verbatim macro fact rules (`test_macrofacts.py`), article brief verification (`test_articlebriefs.py`), RSS fallbacks, response caching, and source health tracking.
+
+---
+
+## Additional Documentation
+
+- **MCP Reference**: [`MCP_DOCUMENTATION.md`](MCP_DOCUMENTATION.md)
+- **Data Providers Study (FR)**: [`docs/FOURNISSEURS_DONNEES.md`](docs/FOURNISSEURS_DONNEES.md)
+- **News Interpretation Methodology (FR)**: [`docs/RECHERCHE_INTERPRETATION_NEWS.md`](docs/RECHERCHE_INTERPRETATION_NEWS.md)
+- **Interactive API Spec**: `http://localhost:8001/docs` (when running locally)
+
+---
+
+*Built as a local-first research terminal. Data stays on your machine.*
