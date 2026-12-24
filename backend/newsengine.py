@@ -51,6 +51,8 @@ from .timeutil import iso_z, utcnow
 
 ENGINE = "horacle_news_1"
 EMBED_MODEL = "qwen3-embedding:0.6b"
+EMBED_NUM_CTX = 2048
+EMBED_KEEP_ALIVE = "60s"
 DIM = 1024
 HEAD_CHARS = 400
 BODY_CHARS = 2500
@@ -336,7 +338,15 @@ def ollama_embed(texts: list[str]) -> np.ndarray:
     out = []
     with httpx.Client(base_url=base, timeout=120) as c:
         for i in range(0, len(texts), 16):
-            r = c.post("/api/embed", json={"model": EMBED_MODEL, "input": texts[i:i + 16]})
+            r = c.post(
+                "/api/embed",
+                json={
+                    "model": EMBED_MODEL,
+                    "input": texts[i:i + 16],
+                    "keep_alive": EMBED_KEEP_ALIVE,
+                    "options": {"num_ctx": EMBED_NUM_CTX},
+                },
+            )
             r.raise_for_status()
             out += r.json()["embeddings"]
     v = np.asarray(out, dtype=np.float32)
