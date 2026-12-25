@@ -136,8 +136,8 @@ html[data-ho-theme="gris"] { --ho-doux-a: rgba(74, 118, 236, 0.28); --ho-doux-b:
    <header class="ho-bandeau"><span class="ho-bandeau-sec">Section</span><h1>Titre</h1><p>Une phrase.</p><nav class="ho-onglets"><a class="on">…</a></nav></header> */
 .ho-bandeau { position: relative; isolation: isolate; overflow: hidden; overflow: clip; box-sizing: border-box; margin: 0; padding: clamp(26px, 2.6vw, 52px) var(--ho-marge) clamp(26px, 2.4vw, 46px);
   background: #04070f; color: #fff; font-family: var(--ho-font); }
-.ho-bandeau::before { content: ""; position: absolute; z-index: -2; inset: -12% 0; background: url("bandeau.webp") center 46% / cover no-repeat; }
-.ho-bandeau::after { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, rgba(4, 7, 15, 0.8), rgba(4, 7, 15, 0.46) 42%, rgba(4, 7, 15, 0) 78%), linear-gradient(rgba(4, 7, 15, 0.1), rgba(4, 7, 15, 0.34)); }
+.ho-bandeau::before { content: ""; position: absolute; z-index: -2; inset: -12% 0; background: url("bandeau.webp") center 40% / cover no-repeat; filter: brightness(1.35) saturate(1.12); }
+.ho-bandeau::after { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, rgba(4, 7, 15, 0.7), rgba(4, 7, 15, 0.34) 42%, rgba(4, 7, 15, 0) 78%), linear-gradient(rgba(4, 7, 15, 0.1), rgba(4, 7, 15, 0.34)); }
 @supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) {
   .ho-bandeau::before { animation: ho-bandeau linear both; animation-timeline: scroll(root); animation-range: 0 420px; }
   @keyframes ho-bandeau { from { transform: translateY(-4%); } to { transform: translateY(9%); } }
@@ -193,7 +193,7 @@ html[data-ho-theme="gris"] { --ho-doux-a: rgba(74, 118, 236, 0.28); --ho-doux-b:
 .ho-dd-menu a:hover, .ho-dd-menu a.on { background: var(--ho-creux); color: var(--ho-ink); text-decoration: none; }
 .ho-dd-menu a.on { font-weight: 600; }
 .ho-dd-menu .ho-dd-sub { font-size: 11.5px; color: var(--ho-faint); }
-.ho-dd-menu .ho-dd-foot { margin: 4px 0 0; padding: 8px 12px 4px; border-top: 1px solid var(--ho-line2); font-size: 11.5px; color: var(--ho-faint); }
+.ho-dd-menu .ho-dd-foot { margin: 4px 0 0; padding: 8px 12px 4px; border-top: 1px solid var(--ho-line2); font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ho-faint); }
 .ho-eco a.ho-gear { flex: none; width: 34px; height: 34px; justify-content: center; border-radius: 50%; }
 .ho-eco a.ho-gear:hover, .ho-eco a.ho-gear.on { background: var(--ho-line2); color: var(--ho-ink); }
 .ho-eco a.ho-gear svg { transition: transform 0.3s ease-out; }
