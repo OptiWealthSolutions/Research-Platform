@@ -1284,18 +1284,21 @@ function renderCompare(data) {
         return;
     }
     el.innerHTML = `<div class="comp">
-        <div class="comp-ligne entete" aria-hidden="true"><span class="k-source">Source</span><span class="k-zone">Zone</span><span class="k-n">Articles</span><span class="k-lus">Analysés</span><span class="k-barre">Ton moyen</span><span class="k-solde">Solde</span><span class="k-detail">Favorables, défavorables, neutres</span></div>
+        <div class="comp-ligne entete" aria-hidden="true"><span class="k-source">Source</span><span class="k-zone">Zone</span><span class="k-n">Articles</span><span class="k-lus">Analysés</span><span class="k-barre">Ton moyen</span><span class="k-solde">Solde</span><span class="k-fav">Favorables</span><span class="k-def">Défavorables</span><span class="k-neu">Neutres</span></div>
         ${data.sources.map(s => {
-            const pct = Math.round(((s.avg_sentiment + 1) / 2) * 100);
+            // la barre part du neutre : à droite si le ton moyen est positif, à gauche s'il est négatif
+            const ton = Math.max(-1, Math.min(1, Number(s.avg_sentiment) || 0));
             const cls = s.net_score > 0.03 ? 'up' : s.net_score < -0.03 ? 'down' : '';
             return `<div class="comp-ligne">
                 <span class="k-source">${esc(s.source)}<em>${esc(s.institution)}</em></span>
                 <span class="k-zone">${esc(s.zone)}</span>
                 <span class="k-n" data-l="articles">${s.count}</span>
                 <span class="k-lus" data-l="analysés">${s.analyzed}</span>
-                <span class="k-barre"><span class="jauge ${cls}"><i style="width:${pct}%"></i></span></span>
+                <span class="k-barre"><span class="jauge ${ton > 0 ? 'up' : ton < 0 ? 'down' : ''}" title="Ton moyen ${signed(ton)}"><i style="left:${(ton < 0 ? 50 + ton * 50 : 50).toFixed(1)}%;width:${(Math.abs(ton) * 50).toFixed(1)}%"></i></span></span>
                 <span class="k-solde ${cls}" data-l="solde">${signed(s.net_score)}</span>
-                <span class="k-detail"><span>+ ${s.positive}</span><span>− ${s.negative}</span><span>= ${s.neutral}</span></span>
+                <span class="k-fav" data-l="favorables">${s.positive}</span>
+                <span class="k-def" data-l="défavorables">${s.negative}</span>
+                <span class="k-neu" data-l="neutres">${s.neutral}</span>
             </div>`;
         }).join('')}
     </div>`;

@@ -58,6 +58,13 @@ select, input { font-family: inherit; }
 .dates { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .filtres .dates .ho-input { flex-basis: 150px; }
 .filtres .grow, .filter-row .grow { flex: 1 1 260px; }
+/* libellés longs : la liste prend la largeur de son texte le plus long */
+.filtres #quant-cat { flex-basis: 290px; }
+.filtres #quant-strategy { flex-basis: 224px; }
+.filtres #filter-category { flex-basis: 232px; }
+.filtres #filter-region { flex-basis: 204px; }
+.filtres #filter-source { flex-basis: 180px; }
+.filtres #filter-thematic { flex-basis: 176px; }
 .champ-date { display: inline-flex; align-items: center; gap: 8px; color: var(--ho-texte); font-size: 12.5px; white-space: nowrap; }
 .ho-input.court { width: 88px; }
 
@@ -233,7 +240,7 @@ button.ligne .c-titre, .papier .c-titre { font-size: 14px; font-weight: 550; let
 /* ---------- COMPARATEUR ---------- */
 .comp-ligne {
     display: grid;
-    grid-template-columns: minmax(220px, 1.6fr) 56px 68px 72px minmax(90px, 1fr) 56px 190px;
+    grid-template-columns: minmax(180px, 1.6fr) 44px 58px 62px minmax(90px, 1fr) 50px 70px 80px 54px;
     column-gap: 14px;
     align-items: center;
     padding: 9px 10px;
@@ -244,22 +251,21 @@ button.ligne .c-titre, .papier .c-titre { font-size: 14px; font-weight: 550; let
 .k-source { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .k-source em { display: block; color: var(--ho-muted); font-size: 12px; font-style: normal; font-weight: 400; }
 .comp-ligne.entete .k-source { font-weight: 500; }
-.k-n, .k-lus, .k-solde { text-align: right; }
+.k-n, .k-lus, .k-solde, .k-fav, .k-def, .k-neu { text-align: right; }
 .k-solde { font-weight: 600; }
 .k-solde.up { color: var(--ho-pos); }
 .k-solde.down { color: var(--ho-neg); }
-.k-detail { display: flex; gap: 14px; color: var(--ho-muted); white-space: nowrap; }
-.jauge { position: relative; display: block; height: 6px; overflow: hidden; border-radius: var(--ho-r-pilule); background: var(--ho-soft2); }
-.jauge i { display: block; height: 100%; background: var(--ho-chart2); }
+.jauge { position: relative; display: block; height: 6px; border-radius: var(--ho-r-pilule); background: var(--ho-soft2); }
+.jauge i { position: absolute; top: 0; bottom: 0; background: var(--ho-chart2); }
 .jauge.up i { background: var(--ho-pos); }
 .jauge.down i { background: var(--ho-neg); }
-.jauge::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1.5px solid var(--ho-ink); }
-@container (max-width: 800px) {
+.jauge::after { content: ""; position: absolute; left: 50%; top: -4px; bottom: -4px; border-left: 1px solid var(--ho-faint); }
+@container (max-width: 900px) {
     .comp-ligne { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 12px 4px; }
     .comp-ligne.entete { display: none; }
     .k-source { flex: 1 1 calc(100% - 60px); }
     .k-barre { order: 9; flex: 0 0 100%; }
-    .k-n::before, .k-lus::before, .k-solde::before { content: attr(data-l) " "; color: var(--ho-muted); font-weight: 400; }
+    .k-n::before, .k-lus::before, .k-solde::before, .k-fav::before, .k-def::before, .k-neu::before { content: attr(data-l) " "; color: var(--ho-muted); font-weight: 400; }
 }
 
 /* ---------- FENÊTRE DE LECTURE ---------- */
@@ -353,6 +359,7 @@ button.ligne .c-titre, .papier .c-titre { font-size: 14px; font-weight: 550; let
     .tete-actions .sep { display: none; }
     .filtres .ho-select, .filtres .ho-input { flex: 1 1 140px; }
     .filtres .grow { flex: 1 1 100%; }
+    .filtres :is(#quant-cat, #quant-strategy, #filter-category, #filter-region, #filter-source, #filter-thematic) { flex-basis: 100%; }
     #filter-doi { flex-basis: 100%; }
     .dates { width: 100%; }
     .champ-date { flex: 1 1 calc(50% - 4px); min-width: 0; }

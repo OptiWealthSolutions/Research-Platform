@@ -157,6 +157,10 @@ html[data-ho-theme="gris"] { --ho-doux-a: rgba(74, 118, 236, 0.28); --ho-doux-b:
 .ho-bandeau .ho-onglets > :is(a, button):hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
 .ho-bandeau .ho-onglets > :is(a, button):is(.on, .active, [aria-selected="true"]) { background: #fff; color: #07090f; }
 
+/* bandeau et vague ne se touchent jamais : sous le bandeau la page est unie, la vague ne revient en fondu que plus bas, en défilant avec la page */
+.ho-fond:has(.ho-bandeau)::after { content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: clamp(860px, 64vw, 1560px); pointer-events: none;
+  background: linear-gradient(var(--ho-papier) 62%, transparent); }
+
 /* bloc de section : un seul grand panneau, son titre dedans ; les cartes intérieures sont sur --ho-creux, sans ombre */
 .ho-bloc { box-sizing: border-box; margin: 0 0 var(--ho-gouttiere); padding: clamp(18px, 1.5vw, 28px); border: 0; border-radius: var(--ho-r-carte); background: var(--ho-verre); box-shadow: var(--ho-ombre); }
 .ho-bloc-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 clamp(14px, 1.1vw, 20px); }
