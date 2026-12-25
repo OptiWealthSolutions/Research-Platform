@@ -69,12 +69,8 @@
     ] },
     { id: "trading", label: "Trading", children: [
       { id: "desk", label: "Desk", sub: "positions, ticket, journal", hash: "trading/desk" },
-      { id: "track", label: "Comptes live", sub: "MT5 du VPS", hash: "trading/track" },
-      { id: "trade_record", label: "Trade Record", sub: "FTMO réels", hash: "trading/trade_record" },
-      { id: "fonds_propres", label: "Fonds propres", sub: "paniers", hash: "trading/fonds_propres" },
-      { id: "edge", label: "Alpha & OOS", sub: "usure, OOS vierge", hash: "trading/edge" },
-      { id: "thanos", label: "Thanos", sub: "backtests", hash: "trading/thanos" },
-      { id: "proplab", label: "PropFirm Lab", sub: "banc, paniers", hash: "trading/proplab" },
+      { id: "comptes", label: "Comptes", sub: "MT5 en direct, FTMO", hash: "trading/comptes" },
+      { id: "strategies", label: "Stratégies", sub: "usure de l'alpha, paniers", hash: "trading/strategies" },
       { id: "vps", label: "VPS & backtests", sub: "Honor, OVH", hash: "trading/vps" },
     ], apps: [
       { id: "thanos_app", label: "Thanos", sub: ":8050 ↗", url: "http://127.0.0.1:8050/", ports: ["8050"] },
@@ -103,7 +99,7 @@
     hubdaily: "research_home", daily: "research_home", weekly: "research_home", fil: "research_home", bilan: "research_home",
     guide: "research_home", scoreboard: "research_home", modeles: "research_home", veille: "research_home", alertes: "research_home", news: "research_home",
     papers: "papers", apprendre: "papers", ml_lab: "ml_lab", polyglot: "learning",
-    live: "track", strategies: "edge",
+    live: "comptes", track: "comptes", trade_record: "comptes", edge: "strategies", fonds_propres: "strategies", thanos: "strategies", proplab: "strategies",
     vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
     reglages: "reglages", systeme: "reglages", general: "reglages", variables: "reglages", surveillance: "reglages",
     code: "reglages", journal: "reglages", os: "reglages" };
@@ -154,7 +150,7 @@
     });
     html += '</nav><span class="ho-eco-right" data-ho-slot></span>' +
       '<a class="ho-gear" href="' + href(GEAR) + '" data-ho-item="reglages" title="Réglages : apparence, variables, surveillance, code" aria-label="Réglages">' +
-      '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8.6 1.5h2.8l.4 2.2c.6.2 1.1.5 1.6.9l2.1-.8 1.4 2.4-1.7 1.4c.1.6.1 1.2 0 1.8l1.7 1.4-1.4 2.4-2.1-.8c-.5.4-1 .7-1.6.9l-.4 2.2H8.6l-.4-2.2c-.6-.2-1.1-.5-1.6-.9l-2.1.8-1.4-2.4 1.7-1.4a5.6 5.6 0 0 1 0-1.8L3.1 6.2l1.4-2.4 2.1.8c.5-.4 1-.7 1.6-.9l.4-2.2ZM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/></svg></a>';
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></a>';
     bar.innerHTML = html;
     document.body.insertBefore(bar, document.body.firstChild);
 
