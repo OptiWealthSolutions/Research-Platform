@@ -810,9 +810,9 @@ async function loadBoard() {
                     <span class="text-[9px] text-brand-textMuted tabular-nums"><span class="text-brand-up">${bl.positive}</span>/${bl.neutral}/<span class="text-brand-down">${bl.negative}</span></span>
                 </div>
                 <div class="bloc-bar">
-                    <span style="width:${w(bl.positive)};background:var(--up)"></span>
-                    <span style="width:${w(bl.neutral)};background:#2e3037"></span>
-                    <span style="width:${w(bl.negative)};background:var(--down)"></span>
+                    <span style="width:${w(bl.positive)};background:var(--ho-pos)"></span>
+                    <span style="width:${w(bl.neutral)};background:var(--ho-soft2)"></span>
+                    <span style="width:${w(bl.negative)};background:var(--ho-neg)"></span>
                 </div></div>`;
         }).join('');
         document.querySelectorAll('.bloc').forEach(el => el.addEventListener('click', () => {
@@ -1290,7 +1290,7 @@ async function loadQuantPapers() {
         state.quantPapers = d.papers || [];
         renderQuantCards();
     } catch (e) {
-        if ($('grid-view')) $('grid-view').innerHTML = `<div class="small" style="grid-column: 1 / -1; text-align:center; color:var(--down);padding:12px;">Erreur lors du chargement arXiv q-fin.</div>`;
+        if ($('grid-view')) $('grid-view').innerHTML = `<div class="small" style="grid-column: 1 / -1; text-align:center; color:var(--ho-neg);padding:12px;">Erreur lors du chargement arXiv q-fin.</div>`;
     }
 }
 
@@ -1352,7 +1352,7 @@ async function loadCompare() {
         renderCompare(data);
     } catch (e) {
         console.error(e);
-        el.innerHTML = `<div class="small" style="color:var(--down);">Erreur chargement comparateur.</div>`;
+        el.innerHTML = `<div class="small" style="color:var(--ho-neg);">Erreur chargement comparateur.</div>`;
     }
 }
 
@@ -1365,7 +1365,7 @@ function renderCompare(data) {
     }
     el.innerHTML = data.sources.map(s => {
         const pct = Math.round(((s.avg_sentiment + 1) / 2) * 100);
-        const color = s.net_score > 0.03 ? 'var(--up)' : s.net_score < -0.03 ? 'var(--down)' : '#6b7280';
+        const color = s.net_score > 0.03 ? 'var(--ho-pos)' : s.net_score < -0.03 ? 'var(--ho-neg)' : 'var(--ho-faint)';
         return `
             <div class="compare-card">
                 <div class="source-name">${esc(s.source)}</div>
@@ -1375,7 +1375,7 @@ function renderCompare(data) {
                     <span>n=${s.count} | analysés=${s.analyzed}</span>
                     <span>net=${s.net_score > 0 ? '+' : ''}${s.net_score}</span>
                 </div>
-                <div style="font-size:11px;color:var(--text-muted);margin-top:6px;">
+                <div style="font-size:11px;color:var(--ho-muted);margin-top:6px;">
                     + ${s.positive} · - ${s.negative} · o ${s.neutral}
                 </div>
             </div>
