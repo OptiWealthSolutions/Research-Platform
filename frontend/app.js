@@ -2,94 +2,97 @@ const API = 'http://localhost:8001/api';
 
 const FILTERS = {
     horizon: {
-        opts: [['7', '7D'], ['14', '14D'], ['30', '30D'], ['90', '90D'], ['365', '1Y'], ['', 'ALL']],
+        opts: [['7', '7 jours'], ['14', '14 jours'], ['30', '30 jours'], ['90', '90 jours'], ['365', '1 an'], ['', 'Toute la période']],
         def: '30',
     },
     category: {
         opts: [
-            ['', 'ALL TYPES'],
-            ['central_bank', 'CENTRAL BANKS'],
-            ['commercial_bank', 'COMMERCIAL BANKS'],
-            ['fund', 'FUNDS'],
-            ['multilateral', 'MULTILATERAL'],
-            ['academic', 'ACADEMIC'],
-            ['macro_news', 'MACRO NEWS'],
+            ['', 'Tous les types'],
+            ['central_bank', 'Banques centrales'],
+            ['commercial_bank', 'Banques commerciales'],
+            ['fund', 'Fonds'],
+            ['multilateral', 'Organisations internationales'],
+            ['academic', 'Universitaire'],
+            ['macro_news', 'Actualité macro'],
         ],
         def: '',
     },
     source: {
         opts: [
-            ['', 'ALL SRC'],
-            ['Fed', 'FED'],
-            ['ECB', 'ECB'],
-            ['Bank of England', 'BOE'],
-            ['Bank of Japan', 'BOJ'],
-            ['Bank of Canada', 'BOC'],
-            ['SNB', 'SNB'],
-            ['Riksbank', 'RIKSBANK'],
+            ['', 'Toutes les sources'],
+            ['Fed', 'Fed'],
+            ['ECB', 'BCE'],
+            ['Bank of England', 'Banque d\'Angleterre'],
+            ['Bank of Japan', 'Banque du Japon'],
+            ['Bank of Canada', 'Banque du Canada'],
+            ['SNB', 'BNS'],
+            ['Riksbank', 'Riksbank'],
             ['RBI', 'RBI'],
-            ['BIS', 'BIS'],
+            ['BIS', 'BRI'],
             ['BEA', 'BEA'],
-            ['Eurostat', 'EUROSTAT'],
-            ['ING', 'ING THINK'],
-            ['Wells Fargo', 'WELLS FARGO'],
-            ['Goldman Sachs', 'GOLDMAN SACHS'],
-            ['J.P. Morgan', 'J.P. MORGAN'],
+            ['Eurostat', 'Eurostat'],
+            ['ING', 'ING Think'],
+            ['Wells Fargo', 'Wells Fargo'],
+            ['Goldman Sachs', 'Goldman Sachs'],
+            ['J.P. Morgan', 'J.P. Morgan'],
             ['HSBC', 'HSBC'],
-            ['Danske Bank', 'DANSKE BANK'],
-            ['Man Institute', 'MAN GROUP'],
-            ['Robeco', 'ROBECO'],
-            ['Amundi', 'AMUNDI'],
+            ['Danske Bank', 'Danske Bank'],
+            ['Man Institute', 'Man Group'],
+            ['Robeco', 'Robeco'],
+            ['Amundi', 'Amundi'],
             ['NBER', 'NBER'],
-            ['NEP', 'RePEc/NEP'],
+            ['NEP', 'RePEc / NEP'],
             ['PIIE', 'PIIE'],
-            ['Bruegel', 'BRUEGEL'],
+            ['Bruegel', 'Bruegel'],
             ['SSRN', 'SSRN'],
             ['CNBC', 'CNBC'],
             ['WSJ', 'WSJ'],
             ['FT', 'FT'],
-            ['Financial Times', 'FINANCIAL TIMES'],
-            ['MarketWatch', 'MARKETWATCH'],
-            ['Seeking Alpha', 'SEEKING ALPHA'],
-            ['Investing', 'INVESTING.COM'],
-            ['FXStreet', 'FXSTREET'],
-            ['ForexLive', 'FOREXLIVE'],
-            ['Calculated Risk', 'CALCULATED RISK'],
+            ['Financial Times', 'Financial Times'],
+            ['MarketWatch', 'MarketWatch'],
+            ['Seeking Alpha', 'Seeking Alpha'],
+            ['Investing', 'Investing.com'],
+            ['FXStreet', 'FXStreet'],
+            ['ForexLive', 'ForexLive'],
+            ['Calculated Risk', 'Calculated Risk'],
         ],
         def: '',
     },
     thematic: {
         opts: [
-            ['', 'ALL THEMES'],
-            ['Monetary Policy', 'Monetary'],
+            ['', 'Tous les thèmes'],
+            ['Monetary Policy', 'Politique monétaire'],
             ['Inflation', 'Inflation'],
-            ['Financial Stability', 'Fin. Stability'],
-            ['Liquidity', 'Liquidity'],
-            ['Labor Market', 'Labor'],
-            ['Fiscal Policy', 'Fiscal'],
-            ['Digital Currency', 'Digital FX'],
-            ['Macro-Finance', 'Macro-Fin'],
+            ['Financial Stability', 'Stabilité financière'],
+            ['Liquidity', 'Liquidité'],
+            ['Labor Market', 'Emploi'],
+            ['Fiscal Policy', 'Budget'],
+            ['Digital Currency', 'Monnaie numérique'],
+            ['Macro-Finance', 'Macro-finance'],
         ],
         def: '',
     },
     region: {
         opts: [
-            ['', 'ALL REGIONS'],
-            ['US', 'USD'],
-            ['EU', 'EUR'],
-            ['UK', 'GBP'],
-            ['Japan', 'JPY'],
-            ['China', 'CNY'],
-            ['Switzerland', 'CHF'],
-            ['Sweden', 'SEK'],
-            ['India', 'INR'],
-            ['Global', 'GLOBAL'],
+            ['', 'Toutes les zones'],
+            ['US', 'États-Unis (USD)'],
+            ['EU', 'Zone euro (EUR)'],
+            ['UK', 'Royaume-Uni (GBP)'],
+            ['Japan', 'Japon (JPY)'],
+            ['China', 'Chine (CNY)'],
+            ['Switzerland', 'Suisse (CHF)'],
+            ['Canada', 'Canada (CAD)'],
+            ['Australia', 'Australie (AUD)'],
+            ['New Zealand', 'Nouvelle-Zélande (NZD)'],
+            ['Sweden', 'Suède (SEK)'],
+            ['India', 'Inde (INR)'],
+            ['Global', 'Monde'],
         ],
         def: '',
     },
     pair: {
         opts: [
-            ['', 'ALL PAIRS'],
+            ['', 'Toutes les paires'],
             ['EUR/USD', 'EUR/USD'],
             ['USD/JPY', 'USD/JPY'],
             ['GBP/USD', 'GBP/USD'],
@@ -106,24 +109,24 @@ const FILTERS = {
     },
     sentiment: {
         opts: [
-            ['', 'TON DU RISQUE'],
-            ['positive', 'FAVORABLE'],
-            ['neutral', 'NEUTRE'],
-            ['negative', 'DÉFAVORABLE'],
-            ['error', 'ERREUR'],
+            ['', 'Tous les tons'],
+            ['positive', 'Favorable'],
+            ['neutral', 'Neutre'],
+            ['negative', 'Défavorable'],
+            ['error', 'Erreur de lecture'],
         ],
         def: '',
     },
 };
 
 const SORT_OPTIONS = [
-    ['published_date', 'Date'],
-    ['interest_score', 'Interest'],
-    ['impact_score', 'Importance'],
-    ['sentiment_score', 'Ton du risque'],
-    ['sentiment_abs', 'Conviction'],
-    ['source', 'Source A-Z'],
-    ['title', 'Title A-Z'],
+    ['published_date', 'Tri : date'],
+    ['interest_score', 'Tri : intérêt'],
+    ['impact_score', 'Tri : importance'],
+    ['sentiment_score', 'Tri : ton du risque'],
+    ['sentiment_abs', 'Tri : conviction'],
+    ['source', 'Tri : source A-Z'],
+    ['title', 'Tri : titre A-Z'],
 ];
 
 const BLOC_ORDER = [['US', 'USD'], ['EU', 'EUR'], ['UK', 'GBP'], ['Japan', 'JPY'], ['China', 'CNY'], ['Global', 'GLB']];
@@ -144,13 +147,10 @@ const state = {
     syncing: false,
     catalog: null,
     selectedId: null,
-    viewMode: 'grid',
-    quantMeta: null,
+    viewMode: 'list',
     quantPapers: [],
     quantCat: 'q-fin.TR',
-    quantAsset: '',
-    quantStrategy: '',
-    quantSort: 'submittedDate',
+    quantReady: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -190,8 +190,8 @@ function parseLocalDate(d) {
 
 function fmtDate(d) {
     const dt = parseLocalDate(d);
-    if (!dt) return d ? String(d).slice(0, 10) : 'Unknown';
-    return dt.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    if (!dt) return d ? String(d).slice(0, 10) : 'date inconnue';
+    return dt.toLocaleDateString('fr-FR', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 function fmtTime(d) {
@@ -224,6 +224,23 @@ function safeUrl(u) {
         if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
         return url.href.replace(/'/g, '%27').replace(/\\/g, '%5C');
     } catch { return ''; }
+}
+
+// Préfixe technique posé par l'indexation (« [Vector-scored] [Source] Titre ») : masqué à l'affichage, la donnée reste telle quelle.
+function textOf(p) {
+    let summary = String(p.summary || '').replace(/^\s*\[Vector-[a-z]+\]\s*(\[[^\]]*\]\s*)?/i, '').trim();
+    // message interne du tri, pas un résumé
+    if (/^Filtered out by Stage \d/i.test(summary)) summary = '';
+    const title = String(p.title || '').trim();
+    if (title && summary.startsWith(title)) summary = summary.slice(title.length).trim();
+    let abstract = String(p.abstract || '').trim();
+    if (/^Filtered out by Stage \d/i.test(abstract)) abstract = '';
+    const flat = (t) => t.replace(/\s+/g, ' ').replace(/(\.\.\.|…)\s*$/, '').trim();
+    // un résumé qui n'est que le début de l'abstract (ou l'inverse) n'est montré qu'une fois
+    if (summary && abstract && (flat(abstract).startsWith(flat(summary)) || flat(summary).startsWith(flat(abstract)))) {
+        return abstract.length >= summary.length ? { summary: '', abstract } : { summary, abstract: '' };
+    }
+    return { summary, abstract };
 }
 
 function srcMeta(name) {
@@ -287,7 +304,7 @@ function drvChip(x) {
     const zone = x.z && x.z !== 'GLB' ? ` ${x.z}` : '';
     const cls = x.label === 'error' ? 'err' : '';
     const arrow = x.label === 'positive' ? '\u25B2 ' : x.label === 'negative' ? '\u25BC ' : '';
-    const t = `${drvName(x.d)}${zone} : ${drvWord(x)}${x.score != null ? ` (${signed(x.score)})` : ''} · probabilité ${Math.round(100 * x.p)} %`;
+    const t = `${drvName(x.d)}${zone} : ${drvWord(x)}${x.score != null ? ` (${signed(x.score)})` : ''} , probabilité ${Math.round(100 * x.p)} %`;
     return `<span class="ne-chip dv-chip ${cls}" title="${esc(t)}">${arrow}${esc(drvName(x.d))}${esc(zone)}</span>`;
 }
 
@@ -347,72 +364,133 @@ function pairsHtml(p) {
     return pairs;
 }
 
-function articleCard(p) {
-    const { title, published_date, source } = p;
-    const cat = categoryLabelOf(p);
-    const displayDate = fmtDateTime(published_date);
-    const summary = p.summary || p.abstract || '';
-    const lbl = p.sentiment_label;
-    const dotCls = lbl === 'positive' ? 'pos' : lbl === 'negative' ? 'neg' : 'neu';
+const themeOf = (p) => {
+    const th = p.news_read && p.news_read.themes && p.news_read.themes[0];
+    if (th) return themeFr(th.theme);
+    return (p.thematic_tags && p.thematic_tags[0]) || categoryLabelOf(p);
+};
 
-    const cover = safeUrl(p.image_url);
-    const coverHtml = cover
-        ? `<div class="table-cover" style="background-image:url('${esc(cover)}')"></div>`
-        : `<div class="table-cover table-cover-empty ${dotCls}" data-symbol="${dotCls === 'pos' ? '+' : dotCls === 'neg' ? '-' : 'o'}"></div>`;
-
-    const savedTag = state.saved.has(p.id) ? '[SAVED] ' : '';
-
-    return `
-        <div class="table-card" data-id="${esc(p.id)}" data-src="${esc(p.source_url || p.pdf_url || '')}">
-            ${coverHtml}
-            <div class="table-body">
-                <div class="table-head">
-                    <span class="table-cat"><span class="dot ${dotCls}"></span>${esc(cat)}</span>
-                    <span class="table-src">${esc(savedTag)}${esc(source || 'Source')}</span>
-                </div>
-                <div class="table-title">${esc(title || '')}</div>
-                ${summary ? `<div class="table-summary">${esc(summary)}</div>` : ''}
-                <div class="table-meta">
-                    <span class="table-date">${esc(displayDate)}</span>
-                    ${impactChip(p)}
-                    ${sentimentChip(p)}
-                </div>
-                <div class="table-pairs">${pairsHtml(p)}</div>
-            </div>
-            <div class="table-sentiment-bar ${dotCls}"></div>
-        </div>
-    `;
+// ton du risque et sens des devises citées : seules les lectures qui ont un sens prennent une couleur
+function toneHtml(p) {
+    const rd = p.news_read;
+    if (!rd) return sentimentChip(p) || '<span class="muet">non lu</span>';
+    if (rd.status === 'dataset') return '<span class="muet">statistique</span>';
+    const out = Object.entries(rd.fx || {}).filter(([, x]) => x.label !== 'neutral').map(([c, x]) => (x.label === 'error'
+        ? `<span class="ne-chip err" title="${esc(x.error || 'lecture contradictoire')}">${esc(c)} erreur</span>`
+        : `<span class="ne-chip ${toneCls(x.label)}" title="${esc(c)} ${signed(x.score)} : devise plus ${x.score > 0 ? 'forte' : 'faible'}${forceTxt(x)}">${toneArrow(x.label)} ${esc(c)}</span>`));
+    const r = rd.risk || {};
+    if (r.label === 'error') out.push(`<span class="ne-chip err" title="${esc(r.error || '')}">Risque erreur</span>`);
+    else if (r.label === 'positive' || r.label === 'negative') out.push(`<span class="ne-chip ${toneCls(r.label)}" title="Ton du risque ${signed(r.score)}">Risque ${signed(r.score, 1)}</span>`);
+    return out.join('') || '<span class="muet">neutre</span>';
 }
 
-function listCard(p) {
-    const { title, published_date, source } = p;
-    const cat = categoryLabelOf(p);
-    const displayDate = fmtDateTime(published_date);
-    const desc = p.summary || p.abstract || '';
-    const activeCls = p.id === state.selectedId ? ' active' : '';
-    const lbl = p.sentiment_label;
-    const dotCls = lbl === 'positive' ? 'pos' : lbl === 'negative' ? 'neg' : 'neu';
-    const pairs = (p.currency_pairs || []).slice(0, 3).map(fx => `<span class="pair-chip">${esc(fx)}</span>`).join('');
-    const thesisBadge = p.thesis ? `<span class="pill pos-pill" title="These liee">${esc(p.thesis)}</span>` : '';
-    const savedTag = state.saved.has(p.id) ? '[SAVED] ' : '';
+function pairsShort(p, n = 2) {
+    const all = p.currency_pairs || [];
+    const more = all.length > n ? `<span class="muet" title="${esc(all.slice(n).join(', '))}">+${all.length - n}</span>` : '';
+    return all.slice(0, n).map(fx => `<span class="pair-chip">${esc(fx)}</span>`).join('') + more;
+}
 
+const dayKey = (d) => { const dt = parseLocalDate(d); return dt ? dt.toDateString() : ''; };
+
+function dayLabel(d) {
+    const dt = parseLocalDate(d);
+    if (!dt) return 'Sans date';
+    const now = new Date(), y = new Date(now); y.setDate(now.getDate() - 1);
+    if (dt.toDateString() === now.toDateString()) return 'Aujourd\'hui';
+    if (dt.toDateString() === y.toDateString()) return 'Hier';
+    const t = dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', ...(dt.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+    return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+// heure dans un fil trié par date ; jour et mois sinon. Minuit pile = date seule, sans heure.
+function whenShort(d) {
+    const dt = parseLocalDate(d);
+    if (!dt) return '';
+    const hasTime = !/T00:00(:00)?(\.0+)?Z?$/.test(String(d)) && String(d).includes('T');
+    const day = dt.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+    if (state.sort === 'published_date') return hasTime ? fmtTime(d) : '—';
+    return hasTime ? `${day} ${fmtTime(d)}` : day;
+}
+
+function rowHtml(p) {
+    const cls = `ligne${p.id === state.selectedId ? ' active' : ''}`;
+    const v = p.impact_score != null ? Number(p.impact_score) : null;
     return `
-        <div class="card${activeCls}" data-id="${esc(p.id)}">
-            <div class="card-header">
-                <span class="cat"><span class="dot ${dotCls}"></span>${esc(cat)}</span>
-                <span class="lang">${esc(savedTag)}${esc(source || 'Source')}</span>
-            </div>
-            <div class="card-title">${esc(title || '')}</div>
-            ${desc ? `<div class="card-desc">${esc(desc)}</div>` : ''}
-            <div class="card-meta">
-                <span>${esc(displayDate)}</span>
-                ${impactChip(p)}
-                ${sentimentChip(p)}
-                ${pairs}
-                ${thesisBadge}
-            </div>
-        </div>
-    `;
+        <button type="button" class="${cls}" data-id="${esc(p.id)}">
+            <span class="c-heure">${esc(whenShort(p.published_date))}</span>
+            <span class="c-source">${esc(p.source || 'Source')}</span>
+            <span class="c-titre">${state.saved.has(p.id) ? '<span class="ho-badge ink">Enregistré</span> ' : ''}${esc(p.title || '')}${p.thesis ? ` <span class="ho-badge">${esc(p.thesis)}</span>` : ''}</span>
+            <span class="c-theme">${esc(themeOf(p))}</span>
+            <span class="c-paires">${pairsShort(p)}</span>
+            <span class="c-ton">${toneHtml(p)}</span>
+            <span class="c-imp${v != null && v >= 70 ? ' fort' : ''}" title="Importance pour la macro et le change, 0 à 100">${v != null ? v.toFixed(0) : ''}</span>
+        </button>`;
+}
+
+function listHtml(list) {
+    const byDay = state.sort === 'published_date';
+    let day = null;
+    const rows = list.map(p => {
+        let head = '';
+        if (byDay && dayKey(p.published_date) !== day) {
+            day = dayKey(p.published_date);
+            head = `<div class="jour">${esc(dayLabel(p.published_date))}</div>`;
+        }
+        return head + rowHtml(p);
+    }).join('');
+    return `<div class="depeches">
+        <div class="ligne entete" aria-hidden="true"><span class="c-heure">${byDay ? 'Heure' : 'Date'}</span><span class="c-source">Source</span><span class="c-titre">Titre</span><span class="c-theme">Thème</span><span class="c-paires">Paires</span><span class="c-ton">Ton</span><span class="c-imp" title="Importance, 0 à 100">Imp.</span></div>
+        ${rows}</div>`;
+}
+
+// grille : une image seulement quand l'article en a une ; une image refusée par l'éditeur est retirée
+function gridCard(p) {
+    const img = safeUrl(p.image_url);
+    const t = textOf(p);
+    return `
+        <button type="button" class="carte${p.id === state.selectedId ? ' active' : ''}" data-id="${esc(p.id)}">
+            ${img ? `<img src="${esc(img)}" alt="" referrerpolicy="no-referrer">` : ''}
+            <span class="carte-tete"><span>${esc(p.source || 'Source')}</span><span>${esc(fmtDateTime(p.published_date))}</span></span>
+            <span class="carte-titre">${state.saved.has(p.id) ? '<span class="ho-badge ink">Enregistré</span> ' : ''}${esc(p.title || '')}</span>
+            ${t.summary || t.abstract ? `<span class="carte-resume">${esc(t.summary || t.abstract)}</span>` : ''}
+            <span class="carte-pied"><span class="ho-badge">${esc(themeOf(p))}</span>${pairsShort(p, 3)}${toneHtml(p)}</span>
+        </button>`;
+}
+
+// une image n'occupe de place qu'une fois chargée : refusée par l'éditeur, elle ne laisse aucun cadre vide
+function showLoadedImages(root) {
+    root.querySelectorAll('img').forEach(i => {
+        const ok = () => i.classList.add('ok');
+        if (i.complete && i.naturalWidth) ok();
+        else i.addEventListener('load', ok);
+        i.addEventListener('error', () => i.remove());
+    });
+}
+
+/* ---------- FENÊTRE DE LECTURE ---------- */
+let readerBack = null;
+
+function openReader(kicker, html) {
+    const box = $('reader'), body = $('feed-preview');
+    if (box.classList.contains('hidden')) readerBack = document.activeElement;
+    $('reader-kicker').textContent = kicker;
+    body.innerHTML = html;
+    body.scrollTop = 0;
+    box.classList.remove('hidden');
+    document.documentElement.classList.add('lecture');
+    $('btn-reader-close').focus({ preventScroll: true });
+}
+
+function closeReader() {
+    if ($('reader').classList.contains('hidden')) return;
+    $('reader').classList.add('hidden');
+    document.documentElement.classList.remove('lecture');
+    // le fil a pu être redessiné pendant la lecture : le clavier revient sur la ligne de l'article
+    if (readerBack && !readerBack.isConnected) readerBack = document.querySelector(`#feed-list [data-id="${CSS.escape(String(state.selectedId))}"]`);
+    state.selectedId = null;
+    zoneOpen = drvOpen = null;
+    document.querySelectorAll('.ligne.active, .carte.active, .sig.on').forEach(x => x.classList.remove('active', 'on'));
+    if (readerBack && readerBack.isConnected) readerBack.focus({ preventScroll: true });
 }
 
 function buildFilters() {
@@ -420,7 +498,7 @@ function buildFilters() {
         const el = $(`filter-${key}`);
         if (el) {
             el.innerHTML = cfg.opts
-                .map(([v, l]) => `<option value="${v}"${v === cfg.def ? ' selected' : ''}>${l}</option>`)
+                .map(([v, l]) => `<option value="${v}"${v === cfg.def ? ' selected' : ''}>${esc(l)}</option>`)
                 .join('');
         }
     }
@@ -432,60 +510,47 @@ function buildFilters() {
     }
 }
 
+// les filtres repliés disent combien d'entre eux sont actifs : rien ne filtre en silence
+const MORE_IDS = ['filter-category', 'filter-source', 'filter-region', 'filter-sentiment', 'filter-author', 'filter-domain', 'filter-doi', 'filter-date-from', 'filter-date-to'];
+function countMore() {
+    const n = MORE_IDS.filter(id => $(id) && $(id).value).length;
+    const open = !$('filter-more').classList.contains('hidden');
+    $('btn-more').textContent = `${open ? 'Moins de filtres' : 'Plus de filtres'}${n ? ` (${n})` : ''}`;
+    $('btn-more').setAttribute('aria-expanded', String(open));
+}
+
+function showMore(open) {
+    $('filter-more').classList.toggle('hidden', !open);
+    countMore();
+}
+
 function wireEvents() {
-    let t;
-    const debounced = () => {
-        clearTimeout(t);
-        t = setTimeout(() => {
-            if (state.tab === 'quant') loadQuantPapers();
-            else loadPapers();
-        }, 250);
-    };
+    const debounce = (fn) => { let t; return () => { clearTimeout(t); t = setTimeout(fn, 250); }; };
+    const feed = debounce(() => { countMore(); loadPapers(); });
+    const quant = debounce(() => loadQuantPapers());
 
-    if ($('filter-search')) $('filter-search').addEventListener('input', debounced);
-
+    ['filter-search', 'filter-author', 'filter-doi', 'filter-domain'].forEach(id => $(id).addEventListener('input', feed));
+    ['filter-date-from', 'filter-date-to'].forEach(id => $(id).addEventListener('change', feed));
     ['horizon', 'category', 'source', 'thematic', 'region', 'pair', 'sentiment'].forEach(k => {
-        const el = $(`filter-${k}`);
-        if (el) {
-            el.addEventListener('change', () => {
-                if (state.tab === 'quant') loadQuantPapers();
-                else {
-                    loadPapers();
-                    if (k === 'horizon') {
-                        loadBoard();
-                        loadMarketSentiment();
-                    }
-                }
-            });
-        }
+        $(`filter-${k}`).addEventListener('change', () => { countMore(); loadPapers(); });
     });
+    $('quant-search').addEventListener('input', quant);
+    ['quant-cat', 'quant-asset', 'quant-strategy'].forEach(id => $(id).addEventListener('change', () => loadQuantPapers()));
 
-    if ($('filter-author')) $('filter-author').addEventListener('input', debounced);
-    if ($('filter-doi')) $('filter-doi').addEventListener('input', debounced);
-    if ($('filter-domain')) $('filter-domain').addEventListener('input', debounced);
-    if ($('filter-date-from')) $('filter-date-from').addEventListener('change', debounced);
-    if ($('filter-date-to')) $('filter-date-to').addEventListener('change', debounced);
+    $('btn-more').addEventListener('click', () => showMore($('filter-more').classList.contains('hidden')));
+    $('btn-refresh').addEventListener('click', () => syncAndRefresh());
+    $('btn-analyze').addEventListener('click', runEmbeddingProp);
+    $('btn-auto').addEventListener('click', toggleAuto);
+    $('btn-compare-run').addEventListener('click', loadCompare);
+    $('btn-export').addEventListener('click', exportCsv);
+    $('btn-reader-close').addEventListener('click', closeReader);
+    $('reader-backdrop').addEventListener('click', closeReader);
 
-    if ($('btn-refresh')) $('btn-refresh').addEventListener('click', () => syncAndRefresh());
-    if ($('btn-analyze')) $('btn-analyze').addEventListener('click', runEmbeddingProp);
-    if ($('btn-auto')) $('btn-auto').addEventListener('click', toggleAuto);
-    if ($('btn-compare-run')) $('btn-compare-run').addEventListener('click', loadCompare);
-    if ($('btn-reader-close')) $('btn-reader-close').addEventListener('click', () => {
-        $('reader-modal').classList.add('hidden');
-        $('reader-iframe').src = '';
-    });
-    if ($('reader-backdrop')) $('reader-backdrop').addEventListener('click', () => {
-        $('reader-modal').classList.add('hidden');
-        $('reader-iframe').src = '';
-    });
-
-    if ($('btn-view-toggle')) {
-        $('btn-view-toggle').addEventListener('click', () => {
-            state.viewMode = state.viewMode === 'grid' ? 'preview' : 'grid';
-            $('btn-view-toggle').textContent = state.viewMode === 'grid' ? 'GRID' : 'LISTE';
-            renderCards();
-        });
-    }
+    document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => {
+        state.viewMode = b.dataset.view;
+        document.querySelectorAll('[data-view]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        renderCards();
+    }));
 
     document.querySelectorAll('.tab').forEach(tabEl => {
         tabEl.addEventListener('click', (e) => {
@@ -494,44 +559,35 @@ function wireEvents() {
         });
     });
 
-    if ($('sort-select')) {
-        $('sort-select').addEventListener('change', (e) => {
-            state.sort = e.target.value;
-            if (state.tab === 'quant') loadQuantPapers();
-            else renderCards();
-        });
-    }
+    $('sort-select').addEventListener('change', (e) => {
+        state.sort = e.target.value;
+        renderCards();
+    });
 
-    if ($('btn-export')) $('btn-export').addEventListener('click', exportCsv);
-
-    if ($('btn-saved')) {
-        $('btn-saved').addEventListener('click', () => {
-            state.savedOnly = !state.savedOnly;
-            $('btn-saved').textContent = 'SAVED';
-            $('btn-saved').classList.toggle('primary', state.savedOnly);
-            renderCards();
-        });
-    }
-
-    if ($('btn-close-preview')) {
-        $('btn-close-preview').addEventListener('click', () => {
-            state.selectedId = null;
-            document.querySelectorAll('#feed-list .card').forEach(c => c.classList.remove('active'));
-            const pv = $('feed-preview');
-            if (pv) pv.innerHTML = `<div class="small" style="padding: 24px 0;">Sélectionnez un article dans la liste à gauche pour afficher son aperçu complet.</div>`;
-        });
-    }
+    $('btn-saved').addEventListener('click', () => {
+        state.savedOnly = !state.savedOnly;
+        $('btn-saved').setAttribute('aria-pressed', String(state.savedOnly));
+        renderCards();
+    });
 
     document.addEventListener('keydown', (e) => {
         const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
-        if (e.key === '/' && !typing && $('filter-search')) {
+        const reading = !$('reader').classList.contains('hidden');
+        if (e.key === 'Escape') {
+            if (reading) closeReader();
+            else document.activeElement.blur();
+        } else if (reading && e.key === 'Tab') {
+            // le clavier reste dans la fenêtre de lecture tant qu'elle est ouverte
+            const f = [...document.querySelectorAll('.reader-panel :is(a[href], button:not(:disabled), input, summary)')];
+            const first = f[0], last = f[f.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        } else if (typing || reading || e.metaKey || e.ctrlKey || e.altKey) {
+            return;
+        } else if (e.key === '/' && state.tab !== 'compare') {
             e.preventDefault();
-            $('filter-search').focus();
-        } else if (e.key === 'Escape') {
-            document.activeElement.blur();
-            $('reader-modal').classList.add('hidden');
-            $('reader-iframe').src = '';
-        } else if (e.key === 'r' && !typing) {
+            $(state.tab === 'quant' ? 'quant-search' : 'filter-search').focus();
+        } else if (e.key === 'r') {
             refreshAll(true);
         }
     });
@@ -598,7 +654,7 @@ async function syncAndRefresh() {
     const btn = $('btn-refresh');
     if (btn) {
         btn.classList.add('busy');
-        btn.textContent = 'SYNCING...';
+        btn.textContent = 'Synchronisation…';
     }
     try {
         await fetch(`${API}/ingest?analyze=true`, { method: 'POST' }).catch(() => {});
@@ -608,7 +664,7 @@ async function syncAndRefresh() {
         state.syncing = false;
         if (btn) {
             btn.classList.remove('busy');
-            btn.textContent = 'SYNC';
+            btn.textContent = 'Synchroniser';
         }
     }
 }
@@ -633,6 +689,7 @@ async function loadStats() {
 }
 
 const ZONE_CLS = { hausse: 'up', baisse: 'down' };
+const SIGN_SHORT = { hausse: 'établi', baisse: 'établi', 'partagé': 'non établi', 'trop peu': 'trop peu', muet: 'muet' };
 const REGION_OF = {
     USD: 'US', EUR: 'EU', GBP: 'UK', JPY: 'Japan', CNY: 'China', CHF: 'Switzerland', CAD: 'Canada', AUD: 'Australia', NZD: 'New Zealand',
 };
@@ -654,35 +711,34 @@ async function loadMarketSentiment() {
 function renderZones(strip, b) {
     const pc = (n) => (b.events ? `${Math.round(100 * n / b.events)} %` : 'n/d');
     strip.innerHTML = `
-        <div class="ne-zones">${b.zones.map(z => `
-            <button class="ne-zone${zoneOpen === z.zone ? ' on' : ''}" data-z="${esc(z.zone)}">
-                <span class="k"><b>${esc(z.zone)}</b><em>${z.n}</em></span>
-                <span class="v ${ZONE_CLS[z.label] || ''}">${signed(z.net)}</span>
-                ${ciBar(z.net, z.lo, z.hi, ZONE_CLS[z.label] || '')}
-                <span class="s">${ciTxt(z)}</span>
-                <span class="s">${esc(SIGN_FR[z.label] || z.label)}${(z.coverage || {}).erreurs ? ` · <span class="err">${z.coverage.erreurs} err</span>` : ''}</span>
-            </button>`).join('')}</div>
-        <div class="ne-foot"><b>Sens des devises dans les news, 48 h</b><span>${b.events} actualités</span>
-            <span>${pc(b.read)} lues sur le texte entier</span>
-            <span class="${b.errors ? 'err' : ''}">${b.errors} en erreur, hors calcul</span><span>intervalle de confiance à 95 %</span></div>
-        <div id="ne-zone-detail"></div>`;
-    const open = () => {
-        const z = b.zones.find(x => x.zone === zoneOpen), el = $('ne-zone-detail');
-        strip.querySelectorAll('.ne-zone').forEach(x => x.classList.toggle('on', x.dataset.z === zoneOpen));
-        el.innerHTML = z ? zoneDetail(z, b) : '';
-        const f = el.querySelector('[data-region]');
+        <div class="sigs devises">
+            <div class="sig entete" aria-hidden="true"><span class="g-nom">Devise</span><span class="g-n">Actus</span><span class="g-net">Net</span><span class="g-barre">−1 à +1</span><span class="g-ic">Intervalle 95 %</span><span class="g-lecture">Signe</span></div>
+            ${b.zones.map(z => `
+            <button type="button" class="sig${zoneOpen === z.zone ? ' on' : ''}" data-z="${esc(z.zone)}">
+                <span class="g-nom">${esc(z.zone)}</span>
+                <span class="g-n">${z.n}</span>
+                <span class="g-net ${ZONE_CLS[z.label] || ''}">${signed(z.net)}</span>
+                <span class="g-barre">${ciBar(z.net, z.lo, z.hi, ZONE_CLS[z.label] || '')}</span>
+                <span class="g-ic">${ciTxt(z)}</span>
+                <span class="g-lecture">${esc(SIGN_SHORT[z.label] || z.label)}${(z.coverage || {}).erreurs ? ` <span class="err">${z.coverage.erreurs} err.</span>` : ''}</span>
+            </button>`).join('')}
+        </div>
+        <p class="bloc-pied"><span>${b.events} actualités</span><span>${pc(b.read)} lues sur le texte entier</span><span class="${b.errors ? 'err' : ''}">${b.errors} en erreur, hors calcul</span></p>`;
+    strip.querySelectorAll('button.sig').forEach(btn => btn.addEventListener('click', () => {
+        const z = b.zones.find(x => x.zone === btn.dataset.z);
+        if (!z) return;
+        zoneOpen = z.zone;
+        strip.querySelectorAll('.sig').forEach(x => x.classList.toggle('on', x === btn));
+        openReader(`Sens du ${z.zone}, 48 h`, zoneDetail(z, b));
+        const f = $('feed-preview').querySelector('[data-region]');
         if (f) f.addEventListener('click', () => {
-            const sel = $('filter-region');
-            if (!sel) return;
-            sel.value = sel.value === f.dataset.region ? '' : f.dataset.region;
+            $('filter-region').value = f.dataset.region;
+            closeReader();
+            showMore(true);
             loadPapers();
+            $('feed-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
-    };
-    strip.querySelectorAll('.ne-zone').forEach(btn => btn.addEventListener('click', () => {
-        zoneOpen = zoneOpen === btn.dataset.z ? null : btn.dataset.z;
-        open();
     }));
-    open();
 }
 
 function zoneDetail(z, b) {
@@ -707,7 +763,7 @@ function zoneDetail(z, b) {
             <h4>Jour par jour</h4><div class="ne-hist">${h.map(d => `<span title="${esc(d.date)} : ${signed(d.net)} ${ciTxt(d)} sur ${d.n}${d.sign ? '' : ', signe non établi'}"><i class="${d.net >= 0 ? 'up' : 'down'}${d.sign ? '' : ' flat'}" style="height:${(Math.abs(d.net) / max * 50).toFixed(1)}%"></i></span>`).join('')}</div></div>
         <div><h4>Sujets</h4><ul class="ne-facts">${th || '<li class="none">n/d</li>'}</ul>
             ${(z.errors || []).length ? `<h4>En erreur</h4><ul class="ne-arts">${z.errors.map(e => `<li class="wide"><div>${esc(e.title)}<em class="err">${esc(e.error || '')}</em></div></li>`).join('')}</ul>` : ''}
-            <button class="f-btn" data-region="${esc(REGION_OF[z.zone] || '')}">Filtrer le flux</button></div>
+            ${REGION_OF[z.zone] ? `<button type="button" class="ho-btn sm" data-region="${esc(REGION_OF[z.zone])}">Filtrer le fil sur cette zone</button>` : ''}</div>
         <details class="ne-method"><summary>Méthode</summary><ul>${Object.values(b.method || {}).map(m => `<li>${esc(m)}</li>`).join('')}</ul></details>
     </div>`;
 }
@@ -732,29 +788,29 @@ const heatTxt = (z) => (z == null ? 'n/d' : `${signed(z, 1)} σ`);
 
 function renderDrivers(el, b) {
     el.innerHTML = `
-        <div class="ne-zones dv-grid">${b.drivers.map(r => {
-            const n = r.net || {}, cls = ZONE_CLS[n.label] || '';
-            return `<button class="ne-zone${drvOpen === r.driver ? ' on' : ''}" data-d="${esc(r.driver)}">
-                <span class="k"><b>${esc(r.name)}</b><em>${r.n}</em></span>
-                <span class="s">chaleur <b class="${r.heat_z != null && r.heat_z >= 2 ? 'hot' : ''}">${heatTxt(r.heat_z)}</b> · ${r.share} % du flux</span>
-                ${r.direction_read ? `<span class="v ${cls}">${n.net != null ? signed(n.net) : 'n/d'}</span>${ciBar(n.net, n.lo, n.hi, cls)}
-                    <span class="s">${n.sign ? esc(n.net > 0 ? r.plus : r.minus) : esc(SIGN_FR[n.label] || n.label || 'n/d')}</span>`
-                    : '<span class="s none">sens non mesuré</span>'}
-            </button>`;
-        }).join('')}</div>
-        <div class="ne-foot"><b>Moteurs de l'actualité, ${b.hours} h</b><span>${b.events} actualités</span>
-            <span>chaleur = part du flux contre ses ${b.history_days} jours passés</span><span>modèle ${esc(b.model)}</span></div>
-        <div id="dv-detail"></div>`;
-    const open = () => {
-        const r = b.drivers.find(x => x.driver === drvOpen), d = $('dv-detail');
-        el.querySelectorAll('.ne-zone').forEach(x => x.classList.toggle('on', x.dataset.d === drvOpen));
-        d.innerHTML = r ? driverDetail(r, b) : '';
-    };
-    el.querySelectorAll('.ne-zone').forEach(btn => btn.addEventListener('click', () => {
-        drvOpen = drvOpen === btn.dataset.d ? null : btn.dataset.d;
-        open();
+        <div class="sigs moteurs">
+            <div class="sig entete" aria-hidden="true"><span class="g-nom">Moteur</span><span class="g-n">Actus</span><span class="g-chaleur">Chaleur</span><span class="g-net">Net</span><span class="g-barre">−1 à +1</span><span class="g-lecture">Lecture</span></div>
+            ${b.drivers.map(r => {
+                const n = r.net || {}, cls = ZONE_CLS[n.label] || '';
+                const lecture = !r.direction_read ? 'sens non mesuré' : n.sign ? (n.net > 0 ? r.plus : r.minus) : (SIGN_SHORT[n.label] || n.label || 'n/d');
+                return `<button type="button" class="sig${drvOpen === r.driver ? ' on' : ''}" data-d="${esc(r.driver)}">
+                    <span class="g-nom">${esc(r.name)}</span>
+                    <span class="g-n">${r.n}</span>
+                    <span class="g-chaleur${r.heat_z != null && r.heat_z >= 2 ? ' hot' : ''}" title="${r.share} % du flux">${heatTxt(r.heat_z)}</span>
+                    <span class="g-net ${cls}">${r.direction_read && n.net != null ? signed(n.net) : '—'}</span>
+                    <span class="g-barre">${r.direction_read ? ciBar(n.net, n.lo, n.hi, cls) : ''}</span>
+                    <span class="g-lecture ${n.sign && r.direction_read ? cls : ''}">${esc(lecture)}</span>
+                </button>`;
+            }).join('')}
+        </div>
+        <p class="bloc-pied"><span>${b.events} actualités</span><span>chaleur contre les ${b.history_days} jours passés</span><span>modèle ${esc(b.model)}</span></p>`;
+    el.querySelectorAll('button.sig').forEach(btn => btn.addEventListener('click', () => {
+        const r = b.drivers.find(x => x.driver === btn.dataset.d);
+        if (!r) return;
+        drvOpen = r.driver;
+        el.querySelectorAll('.sig').forEach(x => x.classList.toggle('on', x === btn));
+        openReader(`${r.name}, ${b.hours} h`, driverDetail(r, b));
     }));
-    open();
 }
 
 // mesure hors échantillon : [valeur, borne basse, borne haute] de l'IC à 95 %
@@ -827,6 +883,7 @@ async function loadBoard() {
 
 async function loadPapers() {
     skeleton();
+    countMore();
     setStatus('FETCHING', 'text-brand-amber');
     try {
         const u = new URL(`${API}/papers`);
@@ -867,13 +924,11 @@ async function loadPapers() {
         setStatus('ONLINE', 'text-brand-up');
     } catch (e) {
         console.error(e);
-        const gridEl = $('grid-view');
-        if (gridEl) gridEl.innerHTML = `<div class="small" style="grid-column: 1 / -1; text-align:center; padding: 40px 0;">[ERR] API hors-ligne. Vérifiez que le backend tourne sur :8001 (./start.sh).</div>`;
-        const listEl = $('feed-list');
-        if (listEl) listEl.innerHTML = `<div class="small" style="padding:16px;">[ERR] API hors-ligne.</div>`;
-        showEmpty('[ERR] API offline. Backend must run on :8001 (./start.sh).', true);
-        if ($('results-count')) $('results-count').textContent = 'ERR_CONN';
+        $('feed-list').innerHTML = '<div class="ho-note bad">API hors ligne : le service research-api (port 8001) ne répond pas.</div>';
+        $('feed-count').textContent = '';
         setStatus('SYS_ERR', 'text-brand-down');
+    } finally {
+        $('feed-list').classList.remove('charge');
     }
 }
 
@@ -881,7 +936,7 @@ async function runEmbeddingProp() {
     const btn = $('btn-analyze');
     if (btn) {
         btn.classList.add('busy');
-        btn.textContent = 'LECTURE...';
+        btn.textContent = 'Lecture…';
     }
     setStatus('LECTURE', 'text-brand-amber');
     try {
@@ -893,91 +948,34 @@ async function runEmbeddingProp() {
     } finally {
         if (btn) {
             btn.classList.remove('busy');
-            btn.textContent = 'NOTER';
+            btn.textContent = 'Noter';
         }
     }
 }
 
+// un rafraîchissement garde le fil à l'écran : seule la première charge montre un message
 function skeleton() {
-    const emptyEl = $('empty-state');
-    if (emptyEl) emptyEl.classList.add('hidden');
-    const gridEl = $('grid-view');
-    if (gridEl) {
-        gridEl.innerHTML = `<div class="small" style="grid-column: 1 / -1; text-align:center; padding: 40px 0;">Chargement des flux macro…</div>`;
-    }
-    const listEl = $('feed-list');
-    if (listEl) {
-        listEl.innerHTML = `<div class="small" style="padding:12px;">Chargement des flux macro…</div>`;
-    }
-    if ($('results-count')) $('results-count').textContent = 'querying…';
-}
-
-function showEmpty(msg, isErr) {
-    const el = $('empty-state');
-    if (!el) return;
-    el.textContent = msg;
-    el.className = `text-xs p-10 text-center ${isErr ? 'text-brand-down' : 'text-brand-textMuted'}`;
-    el.classList.remove('hidden');
+    const el = $('feed-list');
+    if (state.papers.length) el.classList.add('charge');
+    else el.innerHTML = '<div class="vide">Chargement des actualités…</div>';
 }
 
 function renderCards() {
     const list = currentList();
-    const gridEl = $('grid-view');
-    const listEl = $('feed-list');
-    const previewEl = $('feed-preview');
-
-    if (gridEl) gridEl.classList.add('hidden');
-    const previewView = $('preview-view');
-    if (previewView) previewView.classList.add('hidden');
-
+    const el = $('feed-list');
+    $('feed-count').textContent = `${list.length} article${list.length > 1 ? 's' : ''}${state.papers.length >= 200 && !state.savedOnly ? ' (les 200 premiers)' : ''}`;
     if (!list.length) {
-        if (gridEl) {
-            gridEl.classList.remove('hidden');
-            gridEl.innerHTML = `<div class="small" style="grid-column: 1 / -1; text-align:center; padding: 40px 0;">${
-                state.savedOnly
-                    ? 'Aucun article sauvegardé.'
-                    : 'Aucun article trouvé pour ces filtres. Élargissez la période (ALL / 90D) ou cliquez sur SYNC.'
-            }</div>`;
-        }
-        if (listEl) {
-            listEl.parentElement.classList.remove('hidden');
-            listEl.innerHTML = `<div class="small" style="padding:16px;">Aucun article trouvé.</div>`;
-        }
-        if (previewEl) previewEl.innerHTML = `<div class="small" style="padding: 24px 0;">Aucun article sélectionné.</div>`;
+        el.innerHTML = `<div class="vide">${state.savedOnly ? 'Aucun article enregistré.' : 'Aucun article pour ces filtres. Élargissez la période ou synchronisez.'}</div>`;
         return;
     }
-
-    if (!state.selectedId || !list.find(p => p.id === state.selectedId)) {
-        state.selectedId = list[0].id;
-    }
-
-    if (state.viewMode === 'grid') {
-        gridEl.classList.remove('hidden');
-        gridEl.innerHTML = list.map(articleCard).join('');
-        gridEl.querySelectorAll('.table-card').forEach(card => {
-            card.addEventListener('click', () => {
-                const id = card.dataset.id;
-                const p = state.papers.find(x => x.id === id);
-                if (p) openReader(p);
-            });
-        });
-    } else {
-        previewView.classList.remove('hidden');
-        listEl.innerHTML = list.map(listCard).join('');
-        listEl.querySelectorAll('.card').forEach(card => {
-            card.addEventListener('click', () => selectPaper(card.dataset.id));
-        });
-        renderPreview(state.selectedId);
-    }
-
-    updateNewCount();
+    el.innerHTML = state.viewMode === 'grid' ? `<div class="grille">${list.map(gridCard).join('')}</div>` : listHtml(list);
+    showLoadedImages(el);
+    el.querySelectorAll('[data-id]').forEach(x => x.addEventListener('click', () => selectPaper(x.dataset.id)));
 }
 
 function selectPaper(id) {
     state.selectedId = id;
-    document.querySelectorAll('#feed-list .card').forEach(c => {
-        c.classList.toggle('active', c.dataset.id === id);
-    });
+    document.querySelectorAll('#feed-list [data-id]').forEach(c => c.classList.toggle('active', c.dataset.id === id));
     renderPreview(id);
 }
 
@@ -985,19 +983,19 @@ function selectPaper(id) {
 function readingHtml(p) {
     const rd = p.news_read;
     if (!rd) return '';
-    if (rd.status === 'dataset') return '<div class="section-label">LECTURE DU MOTEUR</div><p class="ne-note">Mise à jour statistique : ni score ni ton.</p>';
+    if (rd.status === 'dataset') return '<div class="section-label">Lecture du moteur</div><p class="ne-note">Mise à jour statistique : ni score ni ton.</p>';
     const row = (key, name, s) => `<li data-k="${key}"><span class="n">${esc(name)}</span>
         ${s.label === 'error' ? `<span class="err msg">${esc(s.error || 'lecture contradictoire')}</span><span class="err">erreur</span>`
             : `${ciBar(s.score, s.score, s.score, toneCls(s.label))}<span class="${toneCls(s.label)}" title="Sens, de −1 à +1${forceTxt(s)}">${signed(s.score)}${s.z != null ? ` <em class="fz">${signed(s.z, 1)}</em>` : ''}</span>`}
         <span class="fix">${[[-1, '\u25BC'], [0, '='], [1, '\u25B2']].map(([v, t]) => `<button data-v="${v}" title="Corriger : ${v > 0 ? 'hausse' : v < 0 ? 'baisse' : 'neutre'}">${t}</button>`).join('')}</span></li>`;
-    const th = (rd.themes || []).map(t => `${themeFr(t.theme)} ${Math.round(t.p * 100)} %`).join(' · ');
-    return `<div class="section-label">LECTURE DU MOTEUR <span class="ne-basis${rd.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span></div>
+    const th = (rd.themes || []).map(t => `${themeFr(t.theme)} ${Math.round(t.p * 100)} %`).join(', ');
+    return `<div class="section-label">Lecture du moteur <span class="ne-basis${rd.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span></div>
         <div class="ne-read"><p class="ne-note">${esc(th)}${rd.pct != null ? ` · importance au-dessus de ${rd.pct} % des articles` : ''}</p>
             ${(rd.drivers || []).length ? `<ul class="ne-facts dv-read">${rd.drivers.map(x => `<li><span>${esc(drvName(x.d))}${x.z && x.z !== 'GLB' ? ` <em>${esc(x.z)}</em>` : ''} <em>${Math.round(100 * x.p)} %</em></span>
                 <span class="${x.label === 'error' ? 'err' : ''}">${esc(drvWord(x))}${x.score != null ? ` <em>${signed(x.score)}</em>` : ''}</span></li>`).join('')}</ul>` : ''}
             <ul class="ne-rows">${Object.entries(rd.fx || {}).map(([c, s]) => row(c, c, s)).join('')}${row('risk', 'Risque', rd.risk || {})}</ul>
             <p class="ne-note" id="ne-fix-hint">Lecture fausse ? Cliquer sur le bon sens : la correction compte cinq fois plus au prochain entraînement.</p></div>
-        <div class="section-label">ARTICLES PROCHES</div><ul class="ne-arts" id="ne-near"><li class="none">Recherche...</li></ul>`;
+        <div class="section-label">Articles proches</div><ul class="ne-arts" id="ne-near"><li class="none">Recherche...</li></ul>`;
 }
 
 function bindReading(p) {
@@ -1028,171 +1026,124 @@ function bindReading(p) {
 
 function renderPreview(id) {
     const p = state.papers.find(x => x.id === id);
-    const pv = $('feed-preview');
-    if (!p || !pv) return;
+    if (!p) return;
 
-    const lang = 'fr';
-    const L = {
-        fr: {
-            date: 'Publié le',
-            author: 'Auteurs',
-            impact: 'Importance',
-            interest: 'Intérêt Trader',
-            area: 'Zones / Devises',
-            pairs: 'Paires FX',
-            summary: 'Compte rendu & Synthèse',
-            abstract: 'Résumé / Abstract original',
-            keywords: 'Mots-clés & Thématiques',
-            openArticle: 'Ouvrir l’article source',
-            openReport: 'Compte-rendu PDF',
-            openPdf: 'PDF Original',
-            save: 'Sauvegarder',
-            saved: 'Sauvegardé',
-            analyze: 'Relire',
-            thesisTitle: 'LIER À UNE THÈSE MACRO DU HUB',
-            thesisPlaceholder: 'Ex: Long USD / Divergence Fed-BCE, Short JPY…',
-            thesisSave: 'Enregistrer la thèse',
-            thesisSaved: 'Thèse enregistrée sur cet article',
-        },
-    }[lang];
-
-    const lbl = p.sentiment_label;
-    const dotCls = lbl === 'positive' ? 'pos' : lbl === 'negative' ? 'neg' : 'neu';
-    const sentBadge = `<span class="ne-basis${p.news_read && p.news_read.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span>`;
-
-    const impVal = p.impact_score != null ? `${Number(p.impact_score).toFixed(0)} / 100` : '-';
-    const iv = p.interest_score || 0;
-    const interestTxt = iv ? `${iv} / 5` : '-';
-    const pairs = (p.currency_pairs || []).map(fx => `<span class="pair-chip">${esc(fx)}</span>`).join(' ') || '-';
-    const tags = [...(p.thematic_tags || []), ...(p.country_tags || []), ...(p.keywords || [])]
-        .map(t => `<span class="tag">${esc(t)}</span>`).join('');
+    const t = textOf(p);
+    const impVal = p.impact_score != null ? `${Number(p.impact_score).toFixed(0)} / 100` : '—';
+    const interestTxt = p.interest_score ? `${p.interest_score} / 5` : '—';
+    const pairs = (p.currency_pairs || []).map(fx => `<span class="pair-chip">${esc(fx)}</span>`).join(' ') || '—';
+    const tags = [...(p.thematic_tags || []), ...(p.country_tags || []), ...(p.keywords || []).filter(k => !/vector[- ]?(scored|classified)/i.test(k))]
+        .map(x => `<span class="ho-badge">${esc(x)}</span>`).join('');
     const isSaved = state.saved.has(p.id);
+    const img = safeUrl(p.image_url);
 
     const det = p.sentiment_detail || {};
     const detStr = p.analysis_engine
         ? `${p.analysis_engine} (${p.analysis_tier || 'vec'})`
-        : (Object.keys(det).length ? Object.entries(det).map(([k, v]) => `${k}: ${(v * 100).toFixed(0)}%`).join(' · ') : '');
+        : (Object.keys(det).length ? Object.entries(det).map(([k, v]) => `${k}: ${(v * 100).toFixed(0)}%`).join(', ') : '');
 
     const assetImpactsHtml = (!p.news_read && p.asset_impacts && p.asset_impacts.length)
-        ? `<div class="section-label">ACTIFS IMPACTÉS</div><div>${p.asset_impacts.map(a =>
-            `<span class="quant-pill"><strong>${esc(a.asset)}</strong> · ${esc(a.direction)} (${Number(a.conviction || 0).toFixed(2)}) — ${esc(a.rationale || '')}</span>`
+        ? `<div class="section-label">Actifs touchés</div><div>${p.asset_impacts.map(a =>
+            `<span class="quant-pill"><strong>${esc(a.asset)}</strong> ${esc(a.direction)} (${Number(a.conviction || 0).toFixed(2)}) ${esc(a.rationale || '')}</span>`
         ).join('')}</div>`
         : '';
 
     const qt = p.quant_taxonomy || {};
     const quantHtml = (qt.strategy_families && qt.strategy_families.length)
-        ? `<div class="section-label">TAXONOMIE QUANTITATIVE</div><div>${qt.strategy_families.map(f =>
+        ? `<div class="section-label">Familles quantitatives</div><div>${qt.strategy_families.map(f =>
             `<span class="quant-pill"><strong>${esc(f.family)}</strong> (${Number(f.score || 0).toFixed(2)})</span>`
         ).join('')}${(qt.quant_concepts || []).map(c => `<span class="quant-pill">${esc(c)}</span>`).join('')}</div>`
         : '';
 
-    const timePart = fmtTime(p.published_date);
+    const timePart = /T00:00(:00)?/.test(String(p.published_date)) ? '' : fmtTime(p.published_date);
+    const source = safeUrl(p.source_url);
 
-    pv.innerHTML = `
-        <div class="source-bar">
-            <span class="source">${esc(p.source)} · ${esc(categoryLabelOf(p))}</span>
-            <span class="date">${esc(fmtDate(p.published_date))}${timePart ? ` ${esc(timePart)}` : ''}</span>
-            ${sentBadge}
-        </div>
+    openReader('Article', `
+        <p class="fiche-meta">${esc(p.source)} <span>${esc(categoryLabelOf(p))}</span> <span>${esc(fmtDate(p.published_date))}${timePart ? ` à ${esc(timePart)}` : ''}</span> <span class="ne-basis${p.news_read && p.news_read.basis === 'texte' ? ' full' : ''}">${esc(basisOf(p))}</span></p>
         <h2>${esc(p.title)}</h2>
-        <div class="meta-line">
-            <div class="author">${L.author} : <strong>${esc(p.authors || p.source || 'Unknown')}</strong></div>
-        </div>
-        <div class="kpi-row">
-            <div class="kpi"><span class="label">${L.impact}</span><span class="value">${esc(impVal)}</span></div>
-            <div class="kpi"><span class="label">${L.interest}</span><span class="value">${esc(interestTxt)}</span></div>
-            <div class="kpi"><span class="label">${L.area}</span><span class="value">${esc(blocOf(p))}</span></div>
-            <div class="kpi"><span class="label">${L.pairs}</span><span class="value">${pairs}</span></div>
-            ${detStr ? `<div class="kpi"><span class="label">Moteur</span><span class="value">${esc(detStr)}</span></div>` : ''}
-        </div>
+        ${p.authors && p.authors !== p.source ? `<p class="fiche-auteur">${esc(p.authors)}</p>` : ''}
         <div class="actions-row">
-            <button id="pv-btn-save" class="f-btn ${isSaved ? 'primary' : ''}">${isSaved ? L.saved : L.save}</button>
-            ${safeUrl(p.source_url) ? `<a href="${esc(safeUrl(p.source_url))}" target="_blank" rel="noopener" class="f-btn primary">${L.openArticle}</a>` : ''}
-            <a href="${API}/papers/${encodeURIComponent(p.id)}/report?lang=${lang}" target="_blank" rel="noopener" class="f-btn">${L.openReport}</a>
-            ${p.pdf_url ? `<a href="${API}/papers/${encodeURIComponent(p.id)}/download" target="_blank" rel="noopener" class="f-btn">${L.openPdf}</a>` : ''}
-            <button id="pv-btn-analyze" class="f-btn">${L.analyze}</button>
+            ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener" class="ho-btn sm">Ouvrir l'article source</a>` : ''}
+            <button id="pv-btn-save" class="ho-btn ghost sm" aria-pressed="${isSaved}">${isSaved ? 'Enregistré' : 'Enregistrer'}</button>
+            <a href="${API}/papers/${encodeURIComponent(p.id)}/report?lang=fr" target="_blank" rel="noopener" class="ho-btn ghost sm">Compte rendu PDF</a>
+            ${p.pdf_url ? `<a href="${API}/papers/${encodeURIComponent(p.id)}/download" target="_blank" rel="noopener" class="ho-btn ghost sm">PDF original</a>` : ''}
+            <button id="pv-btn-analyze" class="ho-btn ghost sm">Relire</button>
+        </div>
+        ${img ? `<img class="fiche-image" src="${esc(img)}" alt="" referrerpolicy="no-referrer">` : ''}
+
+        ${t.summary ? `<div class="section-label">Compte rendu</div><p>${esc(t.summary)}</p>` : ''}
+        ${t.abstract ? `<div class="section-label">${t.summary ? 'Résumé d\'origine' : 'Résumé'}</div><p>${esc(t.abstract)}</p>` : ''}
+        ${!t.summary && !t.abstract ? '<p class="muet">Le flux ne fournit que le titre. Ouvrez l\'article source pour le lire.</p>' : ''}
+
+        <div class="kpi-row">
+            <div class="kpi"><span class="label">Importance</span><span class="value">${esc(impVal)}</span></div>
+            <div class="kpi"><span class="label">Intérêt trader</span><span class="value">${esc(interestTxt)}</span></div>
+            <div class="kpi"><span class="label">Zones</span><span class="value">${esc(blocOf(p).split(' · ').join(', '))}</span></div>
+            <div class="kpi"><span class="label">Paires</span><span class="value">${pairs}</span></div>
         </div>
 
         ${readingHtml(p)}
         ${assetImpactsHtml}
         ${quantHtml}
 
-        ${p.summary ? `
-            <div class="section-label">${L.summary}</div>
-            <p>${esc(p.summary)}</p>
-        ` : ''}
-
-        ${p.abstract && p.abstract !== p.summary ? `
-            <div class="section-label">${L.abstract}</div>
-            <p>${esc(p.abstract)}</p>
-        ` : ''}
-
-        ${!p.summary && !p.abstract ? `<p class="small">Aucun résumé texte fourni par le flux RSS. Cliquez sur "${L.openArticle}" ou "${L.analyze}" pour extraire le contenu.</p>` : ''}
-
         ${tags ? `<div class="tags">${tags}</div>` : ''}
+        ${detStr ? `<p class="ne-note">Moteur : ${esc(detStr)}</p>` : ''}
 
         <div class="thesis-section">
-            <div class="section-label">${L.thesisTitle}</div>
-            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <input type="text" id="pv-thesis-input" class="thesis-input" style="margin-bottom:0;"
-                    placeholder="${esc(L.thesisPlaceholder)}" value="${esc(p.thesis || '')}" />
-                <button id="pv-thesis-btn" class="thesis-btn">${L.thesisSave}</button>
+            <div class="section-label">Lier à une thèse macro du Hub</div>
+            <div class="filter-row">
+                <input type="text" id="pv-thesis-input" class="ho-input grow" aria-label="Thèse"
+                    placeholder="Exemple : long USD, divergence Fed et BCE" value="${esc(p.thesis || '')}" />
+                <button id="pv-thesis-btn" class="ho-btn sm">Enregistrer la thèse</button>
             </div>
-            <div id="pv-thesis-hint" class="thesis-hint hidden">${L.thesisSaved}</div>
+            <div id="pv-thesis-hint" class="thesis-hint hidden">Thèse enregistrée sur cet article.</div>
         </div>
-    `;
-
+    `);
+    showLoadedImages($('feed-preview'));
     bindReading(p);
 
-    const saveBtn = document.getElementById('pv-btn-save');
-    if (saveBtn) {
-        saveBtn.addEventListener('click', () => {
-            if (state.saved.has(p.id)) state.saved.delete(p.id);
-            else state.saved.add(p.id);
-            persistSaved();
+    $('pv-btn-save').addEventListener('click', () => {
+        if (state.saved.has(p.id)) state.saved.delete(p.id);
+        else state.saved.add(p.id);
+        persistSaved();
+        renderCards();
+        renderPreview(p.id);
+    });
+
+    const analyzeBtn = $('pv-btn-analyze');
+    analyzeBtn.addEventListener('click', async () => {
+        analyzeBtn.textContent = 'Lecture…';
+        analyzeBtn.disabled = true;
+        try {
+            const updated = await (await fetch(`${API}/papers/${encodeURIComponent(p.id)}/analyze`, { method: 'POST' })).json();
+            const idx = state.papers.findIndex(x => x.id === p.id);
+            if (idx >= 0) state.papers[idx] = updated;
             renderCards();
-        });
-    }
+            if (state.selectedId === p.id) renderPreview(p.id);
+            loadStats();
+        } catch (e) {
+            analyzeBtn.textContent = 'Relire';
+            analyzeBtn.disabled = false;
+        }
+    });
 
-    const analyzeBtn = document.getElementById('pv-btn-analyze');
-    if (analyzeBtn) {
-        analyzeBtn.addEventListener('click', async () => {
-            analyzeBtn.textContent = 'Lecture...';
-            analyzeBtn.disabled = true;
-            try {
-                const updated = await (await fetch(`${API}/papers/${encodeURIComponent(p.id)}/analyze`, { method: 'POST' })).json();
-                const idx = state.papers.findIndex(x => x.id === p.id);
-                if (idx >= 0) state.papers[idx] = updated;
-                renderCards();
-                loadStats();
-            } catch (e) {
-                analyzeBtn.textContent = L.analyze;
-                analyzeBtn.disabled = false;
-            }
-        });
-    }
-
-    const thesisBtn = document.getElementById('pv-thesis-btn');
-    if (thesisBtn) {
-        thesisBtn.addEventListener('click', async () => {
-            const val = (document.getElementById('pv-thesis-input').value || '').trim();
-            try {
-                const updated = await (await fetch(`${API}/papers/${encodeURIComponent(p.id)}/thesis`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ thesis: val || null, thesis_tags: val ? [val] : [] }),
-                })).json();
-                const idx = state.papers.findIndex(x => x.id === p.id);
-                if (idx >= 0) state.papers[idx] = updated;
-                renderCards();
-                renderPreview(p.id);
-                const hint = document.getElementById('pv-thesis-hint');
-                if (hint) hint.classList.remove('hidden');
-            } catch (e) {
-                console.error(e);
-            }
-        });
-    }
+    $('pv-thesis-btn').addEventListener('click', async () => {
+        const val = ($('pv-thesis-input').value || '').trim();
+        try {
+            const updated = await (await fetch(`${API}/papers/${encodeURIComponent(p.id)}/thesis`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ thesis: val || null, thesis_tags: val ? [val] : [] }),
+            })).json();
+            const idx = state.papers.findIndex(x => x.id === p.id);
+            if (idx >= 0) state.papers[idx] = updated;
+            renderCards();
+            renderPreview(p.id);
+            $('pv-thesis-hint').classList.remove('hidden');
+        } catch (e) {
+            console.error(e);
+        }
+    });
 }
 
 function updateNewCount() {
@@ -1205,136 +1156,105 @@ function updateNewCount() {
 
 function switchTab(tab) {
     state.tab = tab;
-    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('tab-active', t.dataset.tab === tab));
-
-    const secTitle = document.querySelector('.section-title');
-    const msStrip = $('market-sentiment-strip');
-    const filterBar = $('filter-bar');
-    const gridEl = $('grid-view');
-    const previewView = $('preview-view');
-    const compareSec = $('compare-section');
-
-    if (msStrip) msStrip.classList.add('hidden');
-    if (filterBar) filterBar.classList.add('hidden');
-    if (gridEl) gridEl.classList.add('hidden');
-    if (previewView) previewView.classList.add('hidden');
-    if (compareSec) compareSec.classList.add('hidden');
-
-    if (tab === 'quant') {
-        if (secTitle) secTitle.textContent = 'QUANT / ALGO RESEARCH (arXiv q-fin)';
-        setupQuantFilters();
-        loadQuantPapers();
-        if (filterBar) filterBar.classList.remove('hidden');
-        if (gridEl) gridEl.classList.remove('hidden');
-        return;
-    }
-
-    if (tab === 'compare') {
-        if (secTitle) secTitle.textContent = 'COMPARATEUR DE SOURCES';
-        if (compareSec) compareSec.classList.remove('hidden');
-        loadCompare();
-        return;
-    }
-
-    if (secTitle) secTitle.textContent = 'FLUX';
-    if (msStrip) msStrip.classList.remove('hidden');
-    if (filterBar) filterBar.classList.remove('hidden');
-    if (state.viewMode === 'grid') {
-        if (gridEl) gridEl.classList.remove('hidden');
-    } else {
-        if (previewView) previewView.classList.remove('hidden');
-    }
-    buildFilters();
-    renderCards();
+    closeReader();
+    document.querySelectorAll('.tab').forEach(t => {
+        t.classList.toggle('on', t.dataset.tab === tab);
+        if (t.dataset.tab === tab) t.setAttribute('aria-current', 'page');
+        else t.removeAttribute('aria-current');
+    });
+    $('signals').classList.toggle('hidden', tab !== 'feed');
+    $('feed-section').classList.toggle('hidden', tab !== 'feed');
+    $('quant-section').classList.toggle('hidden', tab !== 'quant');
+    $('compare-section').classList.toggle('hidden', tab !== 'compare');
+    if (tab === 'quant') setupQuantFilters().then(loadQuantPapers);
+    if (tab === 'compare') loadCompare();
 }
 
+// remplis une seule fois : revenir sur l'onglet garde les choix
 async function setupQuantFilters() {
-    if (!state.quantMeta) {
-        try {
-            state.quantMeta = await (await fetch(`${API}/quant/meta`)).json();
-        } catch (e) {
-            state.quantMeta = { categories: { 'q-fin.TR': 'Trading & Microstructure' }, assets: [], strategies: [] };
-        }
+    if (state.quantReady) return;
+    let m;
+    try {
+        m = await (await fetch(`${API}/quant/meta`)).json();
+        state.quantReady = true;
+    } catch (e) {
+        m = { categories: { 'q-fin.TR': 'Trading & Microstructure' }, assets: [], strategies: [] };
     }
-    const m = state.quantMeta;
-    if ($('filter-category')) {
-        const catOpts = [['', 'ALL q-fin'], ...Object.entries(m.categories || {}).map(([k, v]) => [k, `${v} (${k})`])];
-        $('filter-category').innerHTML = catOpts.map(([v, l]) => `<option value="${v}"${v === state.quantCat ? ' selected' : ''}>${l}</option>`).join('');
-    }
-    if ($('filter-region')) {
-        const assetOpts = [['', 'ALL ASSETS'], ...(m.assets || []).map(a => [a, a.toUpperCase()])];
-        $('filter-region').innerHTML = assetOpts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-    }
-    if ($('filter-thematic')) {
-        const stratOpts = [['', 'ALL STRATEGIES'], ...(m.strategies || []).map(s => [s, s])];
-        $('filter-thematic').innerHTML = stratOpts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-    }
+    const fill = (id, opts, sel = '') => {
+        $(id).innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
+    };
+    fill('quant-cat', [['', 'Tout q-fin'], ...Object.entries(m.categories || {}).map(([k, v]) => [k, `${v} (${k})`])], state.quantCat);
+    fill('quant-asset', [['', 'Tous les actifs'], ...(m.assets || []).map(a => [a, a.toUpperCase()])]);
+    fill('quant-strategy', [['', 'Toutes les stratégies'], ...(m.strategies || []).map(x => [x, x])]);
 }
 
 async function loadQuantPapers() {
-    const gridEl = $('grid-view');
-    if (gridEl) gridEl.innerHTML = `<div class="small" style="grid-column: 1 / -1; text-align:center; padding:12px;">Recherche de papiers Quant/Algo sur arXiv q-fin…</div>`;
+    const el = $('quant-list');
+    if (state.quantPapers.length) el.classList.add('charge');
+    else el.innerHTML = '<div class="vide">Recherche sur arXiv q-fin…</div>';
     try {
         const u = new URL(`${API}/quant/search`);
-        const q = $('filter-search') ? $('filter-search').value.trim() : '';
+        const q = $('quant-search').value.trim();
         if (q) u.searchParams.set('q', q);
-        const cat = $('filter-category') ? $('filter-category').value : state.quantCat;
+        const cat = $('quant-cat').value;
         if (cat) u.searchParams.append('cats', cat);
-        const asset = $('filter-region') ? $('filter-region').value : '';
+        const asset = $('quant-asset').value;
         if (asset) u.searchParams.append('assets', asset);
-        const strat = $('filter-thematic') ? $('filter-thematic').value : '';
+        const strat = $('quant-strategy').value;
         if (strat) u.searchParams.append('strategies', strat);
         u.searchParams.set('limit', '40');
 
-        const d = await (await fetch(u)).json();
-        state.quantPapers = d.papers || [];
+        const res = await fetch(u);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        state.quantPapers = (await res.json()).papers || [];
         renderQuantCards();
     } catch (e) {
-        if ($('grid-view')) $('grid-view').innerHTML = `<div class="small" style="grid-column: 1 / -1; text-align:center; color:var(--ho-neg);padding:12px;">Erreur lors du chargement arXiv q-fin.</div>`;
+        state.quantPapers = [];
+        $('quant-count').textContent = 'arXiv q-fin';
+        el.innerHTML = '<div class="ho-note bad">La recherche arXiv q-fin n\'a pas répondu.</div>';
+    } finally {
+        el.classList.remove('charge');
     }
 }
 
+const quantChips = (p, n) => [...(p.assets || []), ...(p.strategies || []), ...(p.methods || [])].slice(0, n)
+    .map(c => `<span class="pair-chip">${esc(c)}</span>`).join('');
+const quantDate = (p) => (p.published ? fmtDate(String(p.published).slice(0, 10) + 'T00:00:00') : '');
+
 function renderQuantCards() {
     const list = state.quantPapers || [];
-    const gridEl = $('grid-view');
-    if (!gridEl) return;
+    const el = $('quant-list');
+    $('quant-count').textContent = `${list.length} papier${list.length > 1 ? 's' : ''} arXiv q-fin`;
     if (!list.length) {
-        gridEl.innerHTML = `<div class="small" style="grid-column: 1 / -1; text-align:center; padding: 40px 0;">Aucun papier arXiv q-fin pour ces critères.</div>`;
+        el.innerHTML = '<div class="vide">Aucun papier pour ces critères.</div>';
         return;
     }
-    gridEl.innerHTML = list.map(p => {
-        const chips = [...(p.assets || []), ...(p.strategies || []), ...(p.methods || [])]
-            .slice(0, 4)
-            .map(c => `<span class="pair-chip">${esc(c)}</span>`)
-            .join('');
-        const providerLabel = (p.primary_cat_label || p.primary_cat || 'arXiv');
-        const providerCode = providerLabel.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        return `
-            <div class="table-card" data-id="${esc(p.id)}" data-src="${esc(p.abs_url || p.pdf_url || '')}">
-                <div class="provider-logo" title="${esc(providerLabel)}">${providerCode || 'ARXIV'}</div>
-                <div class="table-body">
-                    <div class="table-head">
-                        <span class="table-cat"><span class="dot neu"></span>${esc(providerLabel)}</span>
-                        <span class="table-src">arXiv</span>
-                    </div>
-                    <div class="table-title">${esc(p.title || '')}</div>
-                    <div class="table-summary">${esc(p.abstract || '')}</div>
-                    <div class="table-meta">
-                        <span class="table-date">${esc(p.published || '')}</span>
-                        ${chips}
-                    </div>
-                    <div class="table-pairs"></div>
-                </div>
-                <div class="table-sentiment-bar neu"></div>
-            </div>
-        `;
-    }).join('');
-    gridEl.querySelectorAll('.table-card').forEach(c => {
-        c.addEventListener('click', () => {
-            const p = state.quantPapers.find(x => x.id === c.dataset.id);
-            if (p) openReader(p);
-        });
-    });
+    el.innerHTML = `<div class="papiers">${list.map(p => `
+        <button type="button" class="papier" data-q="${esc(p.id)}">
+            <span class="c-heure">${esc(quantDate(p))}</span>
+            <span class="c-titre">${esc(p.title || '')}<span class="c-auteurs">${esc(p.authors || '')}</span></span>
+            <span class="c-theme">${esc(p.primary_cat_label || p.primary_cat || 'arXiv')}</span>
+            <span class="c-paires">${quantChips(p, 3)}</span>
+        </button>`).join('')}</div>`;
+    el.querySelectorAll('[data-q]').forEach(c => c.addEventListener('click', () => {
+        const p = state.quantPapers.find(x => x.id === c.dataset.q);
+        if (p) showQuant(p);
+    }));
+}
+
+function showQuant(p) {
+    const abs = safeUrl(p.abs_url), pdf = safeUrl(p.pdf_url);
+    openReader('Papier arXiv', `
+        <p class="fiche-meta">arXiv <span>${esc(p.primary_cat_label || p.primary_cat || '')}</span> <span>${esc(quantDate(p))}</span></p>
+        <h2>${esc(p.title || '')}</h2>
+        ${p.authors ? `<p class="fiche-auteur">${esc(p.authors)}</p>` : ''}
+        <div class="actions-row">
+            ${abs ? `<a href="${esc(abs)}" target="_blank" rel="noopener" class="ho-btn sm">Ouvrir sur arXiv</a>` : ''}
+            ${pdf ? `<a href="${esc(pdf)}" target="_blank" rel="noopener" class="ho-btn ghost sm">PDF</a>` : ''}
+        </div>
+        <div class="section-label">Résumé</div><p>${esc(p.abstract || 'Pas de résumé.')}</p>
+        <div class="tags">${quantChips(p, 20)}</div>
+    `);
 }
 
 async function loadCompare() {
@@ -1342,7 +1262,7 @@ async function loadCompare() {
     const daysEl = $('compare-days');
     const zonesEl = $('compare-zones');
     if (!el) return;
-    el.innerHTML = '<div class="small">Chargement du comparateur…</div>';
+    el.innerHTML = '<div class="vide">Chargement du comparateur…</div>';
     try {
         const days = daysEl ? daysEl.value : '30';
         const zones = zonesEl ? zonesEl.value : 'US,EU';
@@ -1352,7 +1272,7 @@ async function loadCompare() {
         renderCompare(data);
     } catch (e) {
         console.error(e);
-        el.innerHTML = `<div class="small" style="color:var(--ho-neg);">Erreur chargement comparateur.</div>`;
+        el.innerHTML = '<div class="ho-note bad">Le comparateur n\'a pas répondu.</div>';
     }
 }
 
@@ -1360,84 +1280,45 @@ function renderCompare(data) {
     const el = $('compare-results');
     if (!el) return;
     if (!data.sources || !data.sources.length) {
-        el.innerHTML = '<div class="small">Aucune donnée de comparaison pour ces zones/période.</div>';
+        el.innerHTML = '<div class="vide">Aucune donnée pour ces zones et cette période.</div>';
         return;
     }
-    el.innerHTML = data.sources.map(s => {
-        const pct = Math.round(((s.avg_sentiment + 1) / 2) * 100);
-        const color = s.net_score > 0.03 ? 'var(--ho-pos)' : s.net_score < -0.03 ? 'var(--ho-neg)' : 'var(--ho-faint)';
-        return `
-            <div class="compare-card">
-                <div class="source-name">${esc(s.source)}</div>
-                <div class="source-inst">${esc(s.institution)} · ${esc(s.zone)}</div>
-                <div class="compare-bar"><div class="compare-bar-fill" style="width:${pct}%;background:${color}"></div></div>
-                <div class="compare-meta">
-                    <span>n=${s.count} | analysés=${s.analyzed}</span>
-                    <span>net=${s.net_score > 0 ? '+' : ''}${s.net_score}</span>
-                </div>
-                <div style="font-size:11px;color:var(--ho-muted);margin-top:6px;">
-                    + ${s.positive} · - ${s.negative} · o ${s.neutral}
-                </div>
-            </div>
-        `;
-    }).join('');
-}
-
-function openReader(p) {
-    const modal = $('reader-modal');
-    const iframe = $('reader-iframe');
-    const fallback = $('reader-fallback');
-    const title = $('reader-title');
-    const openLink = $('reader-open');
-    if (!modal) return;
-    title.textContent = esc(p.title || 'Lecture directe');
-    const url = safeUrl(p.source_url) || safeUrl(p.pdf_url);
-    openLink.href = url || '#';
-    if (!url) {
-        modal.classList.remove('hidden');
-        iframe.classList.add('hidden');
-        fallback.classList.remove('hidden');
-        return;
-    }
-    iframe.src = url;
-    modal.classList.remove('hidden');
-    iframe.classList.remove('hidden');
-    fallback.classList.add('hidden');
-    setTimeout(() => {
-        try {
-            const doc = iframe.contentDocument || iframe.contentWindow.document;
-            if (!doc || !(doc.body && doc.body.innerText.trim().length > 10)) {
-                iframe.classList.add('hidden');
-                fallback.classList.remove('hidden');
-            }
-        } catch (e) {
-            iframe.classList.add('hidden');
-            fallback.classList.remove('hidden');
-        }
-    }, 1200);
+    el.innerHTML = `<div class="comp">
+        <div class="comp-ligne entete" aria-hidden="true"><span class="k-source">Source</span><span class="k-zone">Zone</span><span class="k-n">Articles</span><span class="k-lus">Analysés</span><span class="k-barre">Ton moyen</span><span class="k-solde">Solde</span><span class="k-fav">Favorables</span><span class="k-def">Défavorables</span><span class="k-neu">Neutres</span></div>
+        ${data.sources.map(s => {
+            // la barre part du neutre : à droite si le ton moyen est positif, à gauche s'il est négatif
+            const ton = Math.max(-1, Math.min(1, Number(s.avg_sentiment) || 0));
+            const cls = s.net_score > 0.03 ? 'up' : s.net_score < -0.03 ? 'down' : '';
+            return `<div class="comp-ligne">
+                <span class="k-source">${esc(s.source)}<em>${esc(s.institution)}</em></span>
+                <span class="k-zone">${esc(s.zone)}</span>
+                <span class="k-n" data-l="articles">${s.count}</span>
+                <span class="k-lus" data-l="analysés">${s.analyzed}</span>
+                <span class="k-barre"><span class="jauge ${ton > 0 ? 'up' : ton < 0 ? 'down' : ''}" title="Ton moyen ${signed(ton)}"><i style="left:${(ton < 0 ? 50 + ton * 50 : 50).toFixed(1)}%;width:${(Math.abs(ton) * 50).toFixed(1)}%"></i></span></span>
+                <span class="k-solde ${cls}" data-l="solde">${signed(s.net_score)}</span>
+                <span class="k-fav" data-l="favorables">${s.positive}</span>
+                <span class="k-def" data-l="défavorables">${s.negative}</span>
+                <span class="k-neu" data-l="neutres">${s.neutral}</span>
+            </div>`;
+        }).join('')}
+    </div>`;
 }
 
 const AUTO_INTERVAL_MS = 30 * 60 * 1000;
 
 function startAutoLoop() {
-    const btn = $('btn-auto');
     if (state.autoTimer) clearInterval(state.autoTimer);
     state.autoTimer = setInterval(() => { syncAndRefresh(); }, AUTO_INTERVAL_MS);
-    if (btn) {
-        btn.classList.add('primary');
-        btn.textContent = 'AUTO 30M';
-    }
+    $('btn-auto').setAttribute('aria-pressed', 'true');
+    $('btn-auto').textContent = 'Auto : 30 min';
 }
 
 function toggleAuto() {
-    const btn = $('btn-auto');
     if (state.autoTimer) {
         clearInterval(state.autoTimer);
         state.autoTimer = null;
-        if (btn) {
-            btn.classList.remove('primary');
-            btn.textContent = 'AUTO OFF';
-        }
+        $('btn-auto').setAttribute('aria-pressed', 'false');
+        $('btn-auto').textContent = 'Auto : coupé';
     } else {
         startAutoLoop();
     }
