@@ -1,4 +1,4 @@
-/* Horacle UI 2.2 — charte « énergie », commune à l'écosystème Horacle (identité de horaclecapital.com).
+/* Horacle UI 2.3 — charte « énergie », commune à l'écosystème Horacle (identité de horaclecapital.com).
    Source unique : Horacle Orchestrator/design/horacle-ui/. Chaque projet en garde une COPIE EXACTE
    (ne pas l'éditer sur place : modifier la source, puis recopier). Vérifier : scripts/design_sync.sh check
    Encre, blanc, gris et bleu ; cartes de verre arrondies posées sur papier ; pilules. Couleur = signal.
@@ -123,31 +123,72 @@ html[data-ho-theme="gris"] {
 /* verre posé sur une image ou un contenu qui défile */
 .ho-verre { background: var(--ho-verre-dense); -webkit-backdrop-filter: var(--ho-flou); backdrop-filter: var(--ho-flou); box-shadow: var(--ho-ombre); }
 
+/* fond bleu doux, sans image : pour un outil dense où la vague gêne la lecture (.ho-fond-doux sur body, à la place de .ho-fond) */
+.ho-fond-doux { position: relative; }
+.ho-fond-doux::before { content: ""; position: fixed; z-index: -1; inset: 0; pointer-events: none; background:
+  radial-gradient(62vw 52vh at 88% -6%, var(--ho-doux-a), transparent 70%), radial-gradient(48vw 46vh at 4% 34%, var(--ho-doux-b), transparent 72%),
+  radial-gradient(56vw 50vh at 70% 104%, var(--ho-doux-a), transparent 72%), var(--ho-papier); }
+:root { --ho-doux-a: rgba(64, 116, 255, 0.26); --ho-doux-b: rgba(120, 164, 255, 0.2); }
+html[data-ho-theme="noir"] { --ho-doux-a: rgba(38, 84, 220, 0.34); --ho-doux-b: rgba(30, 62, 160, 0.26); }
+html[data-ho-theme="gris"] { --ho-doux-a: rgba(74, 118, 236, 0.28); --ho-doux-b: rgba(66, 100, 190, 0.22); }
+
+/* bandeau de page : crête du site en pleine largeur, titre, une phrase et les onglets. bandeau.webp à côté de ce fichier.
+   <header class="ho-bandeau"><span class="ho-bandeau-sec">Section</span><h1>Titre</h1><p>Une phrase.</p><nav class="ho-onglets"><a class="on">…</a></nav></header> */
+.ho-bandeau { position: relative; isolation: isolate; overflow: hidden; overflow: clip; box-sizing: border-box; margin: 0; padding: clamp(26px, 2.6vw, 52px) var(--ho-marge) clamp(26px, 2.4vw, 46px);
+  background: #04070f; color: #fff; font-family: var(--ho-font); }
+.ho-bandeau::before { content: ""; position: absolute; z-index: -2; inset: -12% 0; background: url("bandeau.webp") center 46% / cover no-repeat; }
+.ho-bandeau::after { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, rgba(4, 7, 15, 0.8), rgba(4, 7, 15, 0.46) 42%, rgba(4, 7, 15, 0) 78%), linear-gradient(rgba(4, 7, 15, 0.1), rgba(4, 7, 15, 0.34)); }
+@supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) {
+  .ho-bandeau::before { animation: ho-bandeau linear both; animation-timeline: scroll(root); animation-range: 0 420px; }
+  @keyframes ho-bandeau { from { transform: translateY(-4%); } to { transform: translateY(9%); } }
+} }
+.ho-bandeau .ho-bandeau-sec { display: block; margin: 0 0 8px; color: rgba(255, 255, 255, 0.74); font-size: 13px; line-height: 1.3; }
+.ho-bandeau :is(h1, h2) { margin: 0; padding: 0; border: 0; color: #fff; font-size: clamp(34px, 3.3vw, 60px); font-weight: 500; letter-spacing: -0.05em; line-height: 1.04; text-transform: none; }
+.ho-bandeau p { max-width: 68ch; margin: 10px 0 0; color: rgba(255, 255, 255, 0.84); font-size: clamp(14.5px, 1.05vw, 18px); line-height: 1.4; letter-spacing: -0.01em; }
+/* onglets : cuvette de verre sur le bandeau, cuvette claire ailleurs */
+.ho-onglets { display: flex; flex-wrap: nowrap; gap: 2px; width: fit-content; max-width: 100%; box-sizing: border-box; padding: 4px; overflow-x: auto; scrollbar-width: none; border-radius: var(--ho-r-pilule); background: var(--ho-soft2); }
+.ho-onglets::-webkit-scrollbar { display: none; }
+.ho-onglets > :is(a, button) { flex: none; display: inline-flex; align-items: center; height: 34px; margin: 0; padding: 0 16px; border: 0; border-radius: var(--ho-r-pilule); background: none; box-shadow: none;
+  color: var(--ho-ink2); font: 500 13.5px/1 var(--ho-font); letter-spacing: -0.01em; text-decoration: none; text-transform: none; white-space: nowrap; cursor: pointer; transition: background-color var(--ho-ease), color var(--ho-ease); }
+.ho-onglets > :is(a, button):hover { color: var(--ho-ink); }
+.ho-onglets > :is(a, button):is(.on, .active, [aria-selected="true"]) { background: var(--ho-ink); color: var(--ho-on-ink); }
+.ho-bandeau .ho-onglets { margin-top: clamp(16px, 1.5vw, 26px); background: rgba(255, 255, 255, 0.13); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
+.ho-bandeau .ho-onglets > :is(a, button) { color: rgba(255, 255, 255, 0.86); }
+.ho-bandeau .ho-onglets > :is(a, button):hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.ho-bandeau .ho-onglets > :is(a, button):is(.on, .active, [aria-selected="true"]) { background: #fff; color: #07090f; }
+
+/* bloc de section : un seul grand panneau, son titre dedans ; les cartes intérieures sont sur --ho-creux, sans ombre */
+.ho-bloc { box-sizing: border-box; margin: 0 0 var(--ho-gouttiere); padding: clamp(18px, 1.5vw, 28px); border: 0; border-radius: var(--ho-r-carte); background: var(--ho-verre); box-shadow: var(--ho-ombre); }
+.ho-bloc-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 clamp(14px, 1.1vw, 20px); }
+.ho-bloc-tete :is(h2, h3) { margin: 0; color: var(--ho-ink); font-size: clamp(20px, 1.45vw, 26px); font-weight: 550; letter-spacing: -0.035em; line-height: 1.15; text-transform: none; }
+
 /* ── barre d'écosystème (injectée par horacle.js, identique partout) ───────── */
 .ho-eco { position: sticky; top: 0; z-index: 50; height: var(--ho-eco-h); display: flex; align-items: center; gap: 22px; padding: 0 var(--ho-marge);
   border-bottom: 1px solid var(--ho-line2); background: var(--ho-barre); -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px);
   font-family: var(--ho-font); font-size: 14.5px; color: var(--ho-texte); -webkit-font-smoothing: antialiased; white-space: nowrap;
   overflow-x: auto; scrollbar-width: none; line-height: 1; }
 .ho-eco::-webkit-scrollbar { display: none; }
-.ho-eco a { color: var(--ho-texte); text-decoration: none; display: inline-flex; align-items: center; }
+/* (hauteurs, marges et filets remis à zéro : le Hub, Capitalis et les pages hors charte gardent une copie plus ancienne de ces règles) */
+.ho-eco, .ho-eco * { box-sizing: border-box; }
+.ho-eco a { height: auto; margin: 0; border: 0; color: var(--ho-texte); text-decoration: none; text-transform: none; display: inline-flex; align-items: center; }
 .ho-eco a:hover { color: var(--ho-ink); text-decoration: none; }
 .ho-eco .ho-mark { gap: 10px; color: var(--ho-ink); font-weight: 600; font-size: 16px; letter-spacing: -0.02em; }
 .ho-eco .ho-mark i { width: 22px; height: 23px; display: inline-block; background: var(--ho-ink);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1030'%3E%3Cg transform='translate(0 -150)'%3E%3Cpath d='M0 167h169.358v999H0zM83.139 586.715h530.655v159.569H83.139z'/%3E%3Cpath d='M976.73 1166C907.124 1166 838.199 1153.08 773.891 1127.98C709.584 1102.88 651.152 1066.08 601.933 1019.7C552.714 973.317 513.671 918.252 487.034 857.65C460.397 797.048 446.687 732.095 446.687 666.5C446.687 600.905 460.397 535.952 487.034 475.35C513.671 414.747 552.714 359.683 601.933 313.3C651.152 266.917 709.584 230.124 773.891 205.022C838.199 179.92 907.124 167 976.73 167L976.73 323.541C928.938 323.541 881.614 332.412 837.46 349.647C793.306 366.883 753.187 392.145 719.393 423.991C685.599 455.838 658.792 493.646 640.503 535.255C622.213 576.865 612.8 621.462 612.8 666.5C612.8 711.538 622.213 756.135 640.503 797.745C658.792 839.354 685.599 877.162 719.393 909.009C753.187 940.855 793.306 966.117 837.46 983.353C881.614 1000.59 928.938 1009.46 976.73 1009.46V1166Z'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1030'%3E%3Cg transform='translate(0 -150)'%3E%3Cpath d='M0 167h169.358v999H0zM83.139 586.715h530.655v159.569H83.139z'/%3E%3Cpath d='M976.73 1166C907.124 1166 838.199 1153.08 773.891 1127.98C709.584 1102.88 651.152 1066.08 601.933 1019.7C552.714 973.317 513.671 918.252 487.034 857.65C460.397 797.048 446.687 732.095 446.687 666.5C446.687 600.905 460.397 535.952 487.034 475.35C513.671 414.747 552.714 359.683 601.933 313.3C651.152 266.917 709.584 230.124 773.891 205.022C838.199 179.92 907.124 167 976.73 167L976.73 323.541C928.938 323.541 881.614 332.412 837.46 349.647C793.306 366.883 753.187 392.145 719.393 423.991C685.599 455.838 658.792 493.646 640.503 535.255C622.213 576.865 612.8 621.462 612.8 666.5C612.8 711.538 622.213 756.135 640.503 797.745C658.792 839.354 685.599 877.162 719.393 909.009C753.187 940.855 793.306 966.117 837.46 983.353C881.614 1000.59 928.938 1009.46 976.73 1009.46V1166Z'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
 .ho-eco .ho-eco-sep { display: none; }
-.ho-eco .ho-eco-nav { display: flex; align-items: center; gap: 4px; margin-right: auto; }
-.ho-eco .ho-dd { position: relative; display: inline-flex; }
-.ho-eco .ho-eco-nav a, .ho-eco .ho-dd-btn { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 0;
+.ho-eco .ho-eco-nav { display: flex; align-items: center; gap: 4px; height: auto; margin: 0 auto 0 0; padding: 0; }
+.ho-eco .ho-dd { position: relative; display: inline-flex; align-items: center; height: auto; margin: 0; }
+.ho-eco .ho-eco-nav a, .ho-eco .ho-dd-btn { height: 34px; min-width: 0; margin: 0; padding: 0 14px; box-shadow: none; text-transform: none; display: inline-flex; align-items: center; gap: 6px; border: 0;
   border-radius: var(--ho-r-pilule); background: none; color: var(--ho-texte); font: inherit; font-weight: 500; letter-spacing: -0.01em; cursor: pointer;
   transition: background-color var(--ho-ease), color var(--ho-ease); }
 .ho-eco .ho-eco-nav a:hover, .ho-eco .ho-dd-btn:hover, .ho-eco .ho-dd.open .ho-dd-btn { background: var(--ho-line2); color: var(--ho-ink); }
 .ho-eco .ho-eco-nav a.on, .ho-eco .ho-dd-btn.on { background: var(--ho-ink); color: var(--ho-on-ink); font-weight: 550; }
 .ho-eco .ho-dd-chev { font-size: 10px; line-height: 1; opacity: 0.7; transition: transform var(--ho-ease); }
 .ho-eco .ho-dd.open .ho-dd-chev { transform: rotate(180deg); }
-.ho-dd-menu { position: fixed; z-index: 80; min-width: 190px; margin-top: 6px; padding: 6px; border-radius: 18px; background: var(--ho-verre-dense);
+.ho-dd-menu { position: fixed; z-index: 80; min-width: 190px; margin-top: 6px; padding: 6px; border: 0; border-radius: 18px; background: var(--ho-verre-dense);
   -webkit-backdrop-filter: var(--ho-flou); backdrop-filter: var(--ho-flou); box-shadow: var(--ho-ombre-haute); display: none; flex-direction: column; font-family: var(--ho-font); }
 .ho-dd-menu.open { display: flex; }
-.ho-dd-menu a { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 12px; border-radius: var(--ho-r-champ);
+.ho-dd-menu a { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0; padding: 9px 12px; border: 0; border-radius: var(--ho-r-champ); letter-spacing: -0.01em; text-transform: none;
   color: var(--ho-texte); text-decoration: none; font-size: 13.5px; transition: background-color var(--ho-ease), color var(--ho-ease); }
 .ho-dd-menu a:hover, .ho-dd-menu a.on { background: var(--ho-creux); color: var(--ho-ink); text-decoration: none; }
 .ho-dd-menu a.on { font-weight: 600; }
