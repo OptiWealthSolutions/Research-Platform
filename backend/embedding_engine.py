@@ -102,8 +102,28 @@ class EmbeddingPropService:
         self.news_dir = self.index_root / "news"
         self.papers_dir = self.index_root / "papers"
         self._mtimes: dict[str, int] = {"news": 0, "papers": 0}
-        self.news_index = self._load_or_new(self.news_dir, "news")
-        self.papers_index = self._load_or_new(self.papers_dir, "papers")
+        self._news_index: HybridIndex | None = None
+        self._papers_index: HybridIndex | None = None
+
+    @property
+    def news_index(self) -> HybridIndex:
+        if self._news_index is None:
+            self._news_index = self._load_or_new(self.news_dir, "news")
+        return self._news_index
+
+    @news_index.setter
+    def news_index(self, val: HybridIndex) -> None:
+        self._news_index = val
+
+    @property
+    def papers_index(self) -> HybridIndex:
+        if self._papers_index is None:
+            self._papers_index = self._load_or_new(self.papers_dir, "papers")
+        return self._papers_index
+
+    @papers_index.setter
+    def papers_index(self, val: HybridIndex) -> None:
+        self._papers_index = val
 
     @contextlib.contextmanager
     def _process_index_lock(self):
@@ -133,13 +153,14 @@ class EmbeddingPropService:
 
     def _sync_index_from_disk(self, track: str) -> HybridIndex:
         path = self.papers_dir if track == "papers" else self.news_dir
+        cur = self._papers_index if track == "papers" else self._news_index
         cur_mtime = self._meta_mtime(path)
-        if cur_mtime > self._mtimes.get(track, 0):
+        if cur is None or cur_mtime > self._mtimes.get(track, 0):
             loaded = self._load_or_new(path, track)
             if track == "papers":
-                self.papers_index = loaded
+                self._papers_index = loaded
             else:
-                self.news_index = loaded
+                self._news_index = loaded
         return self.papers_index if track == "papers" else self.news_index
 
     def _apply_news_result(self, paper, res: DocumentAnalysis, fallback_pairs, fallback_area) -> dict:
@@ -393,8 +414,22 @@ class EmbeddingPropService:
         return out
 
 
+_EMBEDDER: OllamaEmbedder | None = None
+_EMBEDDER_LOCK = threading.Lock()
 _SERVICE: EmbeddingPropService | None = None
 _SERVICE_LOCK = threading.Lock()
+
+
+def get_embedder() -> OllamaEmbedder:
+    """Lightweight OllamaEmbedder singleton (does not load HybridIndex files into RAM)."""
+    global _EMBEDDER
+    if _SERVICE is not None:
+        return _SERVICE.embedder
+    if _EMBEDDER is None:
+        with _EMBEDDER_LOCK:
+            if _EMBEDDER is None:
+                _EMBEDDER = OllamaEmbedder(Settings(embed_dim=256))
+    return _EMBEDDER
 
 
 def get_service() -> EmbeddingPropService:

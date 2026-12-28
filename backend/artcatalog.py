@@ -219,9 +219,9 @@ def _hash(text: str, model: str) -> str:
 
 
 def get_embedder():
-    """Shared Qwen embedder of the EmbeddingProp layer (model name, embed fn)."""
+    """Shared Qwen embedder of the EmbeddingProp layer without loading the disk HybridIndexes."""
     from . import embedding_engine
-    e = embedding_engine.get_service().embedder
+    e = embedding_engine.get_embedder()
     return f"{e.settings.embed_model}@{e.settings.embed_dim}", e.embed
 
 

@@ -83,3 +83,16 @@ def test_window_papers_defers_full_text_while_preserving_access_and_embed():
         assert "ECB policy decision" in emb
         # Still deferred after access_of + embed_text!
         assert "full_text" in inspect(p).unloaded
+
+
+def test_artcatalog_get_embedder_does_not_load_hybrid_indexes():
+    from backend import embedding_engine
+
+    embedding_engine._SERVICE = None
+    embedding_engine._EMBEDDER = None
+    model_name, fn = C.get_embedder()
+    assert "@256" in model_name
+    assert callable(fn)
+    # Neither HybridIndex nor the heavy EmbeddingPropService was instantiated.
+    assert embedding_engine._SERVICE is None
+
