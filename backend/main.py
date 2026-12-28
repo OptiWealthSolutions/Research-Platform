@@ -417,6 +417,12 @@ def get_sources(db: Session = Depends(get_db)):
     )
 
 
+@app.get("/healthz")
+def healthz():
+    """Sonde légère (< 1 ms, sans scan SQLite) pour l'orchestrateur."""
+    return {"ok": True}
+
+
 @app.get("/api/health", response_model=schemas.HealthResponse)
 def get_health(db: Session = Depends(get_db)):
     """Indicateur de santé des sources : date du dernier article, statut
