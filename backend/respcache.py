@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+import zlib
 from typing import Callable, Optional
 
 from fastapi.encoders import jsonable_encoder
@@ -17,7 +18,7 @@ from fastapi.responses import JSONResponse, Response
 from .database import DB_PATH
 
 TTL_S = 60.0
-KEEP = 24                                  # replies kept (the 48 h catalogue weighs 4 MB)
+KEEP = 12                                  # compressed replies kept (~6-8x smaller in RAM)
 
 _lock = threading.Lock()
 _busy: dict[str, threading.Lock] = {}
@@ -50,7 +51,7 @@ def reply(key: str, build: Callable[[], dict]) -> Response:
         with _lock:
             h = _kept.get(key)
         if h and st is not None and h[1] == st and time.monotonic() - h[0] < TTL_S:
-            return Response(h[2], media_type="application/json")
+            return Response(zlib.decompress(h[2]), media_type="application/json")
         return None
 
     if (r := hit(stamp())) is not None:
@@ -66,9 +67,10 @@ def reply(key: str, build: Callable[[], dict]) -> Response:
         doc = build()
         body = _encode(doc)
         if not (isinstance(doc, dict) and doc.get("ok") is False):
+            packed = zlib.compress(body, level=1)
             with _lock:
                 _kept.pop(key, None)
-                _kept[key] = (time.monotonic(), st, body)
+                _kept[key] = (time.monotonic(), st, packed)
                 while len(_kept) > KEEP:
                     _kept.pop(next(iter(_kept)))
         return Response(body, media_type="application/json")

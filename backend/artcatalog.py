@@ -36,14 +36,17 @@ import io
 import logging
 import os
 import re
+import threading
 import time
+from collections import OrderedDict
 from datetime import datetime, timedelta
-from functools import lru_cache
 from typing import Optional
 
 import numpy as np
+from sqlalchemy import func
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import defer
 
 from . import articlebriefs as ab
 from . import fulltext, fxcalls
@@ -183,10 +186,28 @@ def _clean(s: Optional[str]) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s or "")).strip()
 
 
+def _paper_ft_head(paper, limit: int = 2000) -> str:
+    head = getattr(paper, "_ft_head", None)
+    if head is not None:
+        return head[:limit]
+    ft = getattr(paper, "full_text", None)
+    return ft[:limit] if ft else ""
+
+
+def _paper_ft_len(paper) -> int:
+    n = getattr(paper, "_ft_len", None)
+    if n is not None:
+        return int(n)
+    ft = getattr(paper, "full_text", None)
+    return len(ft) if ft else 0
+
+
 def embed_text(paper) -> str:
     head = _clean(paper.abstract)
-    if len(head) < 80 and paper.full_text and paper.text_source in ("pdf", "html"):
-        head = f"{head} {_clean(paper.full_text[:2000])}".strip()
+    if len(head) < 80 and paper.text_source in ("pdf", "html"):
+        ft_head = _paper_ft_head(paper, 2000)
+        if ft_head:
+            head = f"{head} {_clean(ft_head)}".strip()
     title = _clean(paper.title)
     if head.lower().startswith(title.lower()[:60]):
         head = head[len(title):].strip(" .-:")
@@ -380,8 +401,19 @@ def assets_in(text: str) -> list[str]:
     return list(_assets_in(text))
 
 
-@lru_cache(maxsize=12000)                  # the same articles are read again at every catalogue
+_ASSETS_CACHE_MAX = 4096
+_ASSETS_CACHE: OrderedDict[bytes, tuple[str, ...]] = OrderedDict()
+_ASSETS_CACHE_LOCK = threading.Lock()
+
+
 def _assets_in(text: str) -> tuple[str, ...]:
+    """Cached by 16-byte blake2b digest so raw article texts are never pinned in RAM."""
+    digest = hashlib.blake2b(text.encode("utf-8", errors="ignore"), digest_size=16).digest()
+    with _ASSETS_CACHE_LOCK:
+        hit = _ASSETS_CACHE.get(digest)
+        if hit is not None:
+            _ASSETS_CACHE.move_to_end(digest)
+            return hit
     out: list[str] = []
     for a, b in fxcalls._PAIR_RE.findall(text):
         if a != b:
@@ -394,7 +426,13 @@ def _assets_in(text: str) -> tuple[str, ...]:
     for code, rx in _asset_res():
         if code not in out and rx.search(low):
             out.append(code)
-    return tuple(out)
+    res = tuple(out)
+    with _ASSETS_CACHE_LOCK:
+        _ASSETS_CACHE[digest] = res
+        _ASSETS_CACHE.move_to_end(digest)
+        while len(_ASSETS_CACHE) > _ASSETS_CACHE_MAX:
+            _ASSETS_CACHE.popitem(last=False)
+    return res
 
 
 def zones_of(paper, text: str) -> list[str]:
@@ -411,8 +449,10 @@ def zones_of(paper, text: str) -> list[str]:
 def access_of(paper) -> tuple[str, int]:
     """(full | abstract | gated | unread, characters readable)."""
     acc = fulltext.access_of(paper)
-    if acc == "full" and paper.full_text:
-        return "full", len(paper.full_text)
+    if acc == "full":
+        ft_len = _paper_ft_len(paper)
+        if ft_len > 0:
+            return "full", ft_len
     if acc == "paywall":
         return "gated", len(_clean(paper.abstract))
     if acc == "abstract":
@@ -550,10 +590,10 @@ def _ref(pid: str) -> str:
 
 
 def window_papers(db, *, hours: float, end: datetime):
-    from sqlalchemy.orm import defer, undefer  # noqa: F401
     from .models import Paper
     start = end - timedelta(hours=hours)
     rows = (db.query(Paper)
+            .options(defer(Paper.full_text))
             .filter(Paper.published_date > start - timedelta(days=1))
             .filter(Paper.published_date <= end + timedelta(days=1))
             .all())
@@ -562,6 +602,24 @@ def window_papers(db, *, hours: float, end: datetime):
         av = pit_available_at(p.published_date, p.published_precision, p.created_at)
         if av is not None and start < av <= end:
             out.append((p, av))
+    # Fetch only full_text length + first 2000 chars in SQL so full PDFs are never hydrated in RAM.
+    if out:
+        by_id = {p.id: p for p, _ in out}
+        for p in by_id.values():
+            p._ft_len = 0
+            p._ft_head = ""
+        pids = list(by_id)
+        for i in range(0, len(pids), 500):
+            for pid, flen, fhead in (
+                db.query(Paper.id, func.length(Paper.full_text), func.substr(Paper.full_text, 1, 2000))
+                .filter(Paper.id.in_(pids[i:i + 500]))
+                .filter(Paper.full_text.isnot(None))
+                .all()
+            ):
+                paper = by_id.get(pid)
+                if paper is not None:
+                    paper._ft_len = int(flen or 0)
+                    paper._ft_head = fhead or ""
     return out, start
 
 
@@ -638,8 +696,10 @@ def build(db, *, hours: float = 24, end: Optional[datetime] = None, min_score: f
     accs: dict[str, tuple[str, int]] = {}
     for p, av in papers:
         head = f"{p.title or ''}. {_clean(p.abstract)[:800]}"
-        if fulltext.access_of(p) == "full" and p.full_text:
-            head += " " + p.full_text[:800]
+        if fulltext.access_of(p) == "full":
+            ft_snip = _paper_ft_head(p, 800)
+            if ft_snip:
+                head += " " + ft_snip
         th = raw = score = top = None
         tops: list[tuple[str, float]] = []
         if p.id in sims:

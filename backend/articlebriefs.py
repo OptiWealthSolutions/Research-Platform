@@ -51,12 +51,14 @@ point-in-time safe.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import threading
 import time
+from collections import OrderedDict
 from datetime import datetime, timedelta
-from functools import lru_cache
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -221,8 +223,19 @@ def zones_in_text(text: str) -> set[str]:
     return set(_zones_in_text(text))
 
 
-@lru_cache(maxsize=12000)                  # the same articles are read again at every catalogue
+_ZONES_CACHE_MAX = 4096
+_ZONES_CACHE: OrderedDict[bytes, frozenset[str]] = OrderedDict()
+_ZONES_CACHE_LOCK = threading.Lock()
+
+
 def _zones_in_text(text: str) -> frozenset[str]:
+    """Cached by 16-byte blake2b digest so raw article texts are never pinned in RAM."""
+    digest = hashlib.blake2b(text.encode("utf-8", errors="ignore"), digest_size=16).digest()
+    with _ZONES_CACHE_LOCK:
+        hit = _ZONES_CACHE.get(digest)
+        if hit is not None:
+            _ZONES_CACHE.move_to_end(digest)
+            return hit
     out = set()
     for c in fxcalls._SINGLE_RE.findall(text):
         out.add(c)
@@ -234,7 +247,13 @@ def _zones_in_text(text: str) -> frozenset[str]:
         if geo and geo in mf.GEO_ZONE:
             out.add(mf.GEO_ZONE[geo])
     out.discard("CNH")
-    return frozenset(z for z in out if z in ZONES)
+    res = frozenset(z for z in out if z in ZONES)
+    with _ZONES_CACHE_LOCK:
+        _ZONES_CACHE[digest] = res
+        _ZONES_CACHE.move_to_end(digest)
+        while len(_ZONES_CACHE) > _ZONES_CACHE_MAX:
+            _ZONES_CACHE.popitem(last=False)
+    return res
 
 
 # ---------------------------------------------------------------------------

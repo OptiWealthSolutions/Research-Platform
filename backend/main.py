@@ -331,6 +331,7 @@ def get_compare(
 
     rows = (
         db.query(models.Paper)
+        .options(defer(models.Paper.full_text))
         .filter(models.Paper.published_date >= cutoff)
         .filter(models.Paper.published_date <= now)
         .all()
@@ -448,6 +449,7 @@ def get_central_banks(
     cb_sources = catalog.sources_in_category("central_bank")
     rows = (
         db.query(models.Paper)
+        .options(defer(models.Paper.full_text))
         .filter(models.Paper.source.in_(cb_sources))
         .filter(models.Paper.published_date <= now)
         .filter(models.Paper.published_date >= cutoff)
@@ -503,6 +505,7 @@ def get_by_institution(
     cat_sources = catalog.sources_in_category(category)
     rows = (
         db.query(models.Paper)
+        .options(defer(models.Paper.full_text))
         .filter(models.Paper.source.in_(cat_sources))
         .filter(models.Paper.published_date <= now)
         .filter(models.Paper.published_date >= cutoff)
@@ -629,6 +632,7 @@ def get_transactions(
     src_names = [s for c in cats for s in catalog.sources_in_category(c)]
     rows = (
         db.query(models.Paper)
+        .options(defer(models.Paper.full_text))
         .filter(models.Paper.source.in_(src_names))
         .filter(models.Paper.published_date <= now)
         .filter(models.Paper.published_date >= cutoff)
@@ -781,7 +785,10 @@ def get_briefs(f: dict = Depends(mcp_mod._briefs_params), db: Session = Depends(
 def build_digest(req: schemas.DigestRequest, db: Session = Depends(get_db)):
     """Net sentiment summary over a set of paper ids (the user's watchlist)."""
     papers = (
-        db.query(models.Paper).filter(models.Paper.id.in_(req.ids)).all()
+        db.query(models.Paper)
+        .options(defer(models.Paper.full_text))
+        .filter(models.Paper.id.in_(req.ids))
+        .all()
         if req.ids else []
     )
     scored = [p for p in papers if p.sentiment_score is not None]

@@ -36,6 +36,8 @@ def _sqlite_pragmas(dbapi_conn, _):
     cur.execute("PRAGMA journal_mode=WAL")
     cur.execute("PRAGMA busy_timeout=30000")
     cur.execute("PRAGMA synchronous=NORMAL")
+    cur.execute("PRAGMA cache_size=-8000")
+    cur.execute("PRAGMA temp_store=FILE")
     cur.close()
     restrict_permissions()
 

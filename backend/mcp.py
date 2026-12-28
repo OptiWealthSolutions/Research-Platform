@@ -114,6 +114,7 @@ def _infer_doc_kind(p) -> str:
 # (/mcp/get_board). A result is reused for SENTIMENT_TTL seconds while the data it reads has
 # not changed (newest analyzed_at / created_at): an analysis or an ingestion pass refreshes it.
 SENTIMENT_TTL = 60.0
+_SENTIMENT_CACHE_MAX = 8
 COLLECT_START = datetime(2026, 11, 25)      # first day of complete collection: older rows are sparse back-fill
 MIN_HISTORY_DAYS = 30
 _SENTIMENT_CACHE: Dict[tuple, tuple] = {}
@@ -143,7 +144,10 @@ def build_market_sentiment(
             return copy.deepcopy(hit[2])
         ind = _build_market_sentiment(db, days=days, lookback_days=lookback_days,
                                       half_life_hours=half_life_hours)
+        _SENTIMENT_CACHE.pop(key, None)
         _SENTIMENT_CACHE[key] = (fp, time.monotonic(), ind)
+        while len(_SENTIMENT_CACHE) > _SENTIMENT_CACHE_MAX:
+            _SENTIMENT_CACHE.pop(next(iter(_SENTIMENT_CACHE)))
         return copy.deepcopy(ind)
 
 
@@ -824,7 +828,13 @@ def mcp_semantic_search(
     hits = svc.semantic_search(q, track=track, top_k=limit, db=db)
     ids = [h["doc_id"] for h in hits]
     rows_by_id = (
-        {str(p.id): p for p in db.query(models.Paper).filter(models.Paper.id.in_(ids)).all()}
+        {
+            str(p.id): p
+            for p in db.query(models.Paper)
+            .options(defer(models.Paper.full_text))
+            .filter(models.Paper.id.in_(ids))
+            .all()
+        }
         if ids
         else {}
     )
